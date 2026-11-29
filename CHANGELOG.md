@@ -13,7 +13,10 @@ Added:
 - Opening `Wisp.app` from the Finder opens a window in place of the install dialog (ADR 0091). It has three tabs:
   **Install**, as before; **Updates**, which lists the recent releases with their notes and installs the newest; and
   **Models**, which can enable, disable, check, uninstall, pull, and add models, as `wisp models` does, and names a
-  runtime it could not ask, such as Ollama when it is not running.
+  runtime it could not ask, such as Ollama when it is not running. The tabs are laid out as Apple's settings panes are:
+  Install shows whether the command-line tool is installed and offers **Uninstall…**; Updates reads as Software
+  Update, with a **Check for updates daily** switch and the notes formatted; Models is a searchable, sortable table
+  with **Use as Default**. The window opens at the tab last used.
 - The Updates tab shows this version's release notes in a few lines, with links to its release page and to all
   releases on GitHub. The notes are built into the app, so nothing is asked of GitHub to show them.
   `wisp update --notes` prints the same in a terminal.

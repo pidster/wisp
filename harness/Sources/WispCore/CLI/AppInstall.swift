@@ -294,6 +294,47 @@ public enum AppInstall {
             }
     }
 
+    /// Where the command-line tool stands for the running app, as `Wisp.app`'s Install tab shows it (ADR 0091).
+    public struct Status: Equatable, Sendable {
+        /// The folder whose links run this app's `wisp` and `wisp-tui`, shortened with `~`: the folder `wisp install`
+        /// links into, or another on `PATH` (Homebrew's `bin`); nil when neither links them both.
+        public var linkedIn: String?
+        /// Whether the folder `wisp install` links into holds a link into this app, which `wisp uninstall` removes.
+        public var removable: Bool
+
+        /// Creates a status.
+        public init(linkedIn: String?, removable: Bool) {
+            self.linkedIn = linkedIn
+            self.removable = removable
+        }
+    }
+
+    /// Where the command-line tool stands for `app`: linked in `folder`, or in `linked` (`linkedElsewhere`), and
+    /// whether `folder` holds a link into it that `uninstall` would remove.
+    ///
+    /// - Parameters:
+    ///   - app: The running `Wisp.app`.
+    ///   - folder: The folder `wisp install` links into.
+    ///   - home: The home directory, for shortening paths.
+    ///   - linked: Another folder on `PATH` that links both executables to the app, if one does.
+    ///   - existing: What is at a path now.
+    /// - Returns: The status.
+    public static func status(
+        app: URL, folder: URL, home: URL, linked: URL?, existing: (URL) -> Existing = inspect(_:)
+    ) -> Status {
+        let own = plan(app: app, folder: folder, force: false, existing: existing).allSatisfy {
+            $0.action == .unchanged
+        }
+        let removable = names.contains { name in
+            if case .link(let destination) = existing(folder.appending(path: name)) {
+                return isInside(destination, app: app)
+            }
+            return false
+        }
+        return Status(
+            linkedIn: (own ? folder : linked).map { ShellCompletions.tilde($0.path, home: home) }, removable: removable)
+    }
+
     /// What `wisp install` says when another folder on `PATH` already links the executables to the app.
     ///
     /// - Parameters:

@@ -116,6 +116,22 @@ import Testing
                 == "removed ~/bin/wisp")
     }
 
+    @Test func theStatusSaysWhereTheToolIsLinkedAndWhetherItCanBeRemoved() throws {
+        let scratch = try Scratch()
+        defer { scratch.remove() }
+        let none = AppInstall.status(app: scratch.app, folder: scratch.bin, home: scratch.root, linked: nil)
+        #expect(none == AppInstall.Status(linkedIn: nil, removable: false))
+        let brew = scratch.root.appending(path: "brew/bin")
+        let elsewhere = AppInstall.status(app: scratch.app, folder: scratch.bin, home: scratch.root, linked: brew)
+        #expect(elsewhere == AppInstall.Status(linkedIn: "~/brew/bin", removable: false))
+        _ = try AppInstall.install(app: scratch.app, folder: scratch.bin, force: false, home: scratch.root)
+        let own = AppInstall.status(app: scratch.app, folder: scratch.bin, home: scratch.root, linked: brew)
+        #expect(own == AppInstall.Status(linkedIn: "~/bin", removable: true))
+        try FileManager.default.removeItem(at: scratch.bin.appending(path: "wisp-tui"))
+        let half = AppInstall.status(app: scratch.app, folder: scratch.bin, home: scratch.root, linked: nil)
+        #expect(half == AppInstall.Status(linkedIn: nil, removable: true), "one link left is still removable")
+    }
+
     @Test func saysWhenTheFolderIsOffPath() {
         let home = URL(filePath: "/Users/someone", directoryHint: .isDirectory)
         let folder = URL(filePath: "/Users/someone/.local/bin")

@@ -211,6 +211,52 @@ extension AppUpdate {
         return lines.count > limit ? Array(lines.prefix(limit)) + ["…"] : lines
     }
 
+    /// One block of a release's notes, its inline Markdown (`code`, **bold**, links) kept for the window to render.
+    public enum NoteBlock: Equatable, Sendable {
+        /// A heading: a Markdown `#` line, or a changelog's `Added:`, `Changed:`, `Fixed:`.
+        case heading(String)
+        /// A bullet, its wrapped lines joined.
+        case bullet(String)
+        /// A paragraph, its wrapped lines joined.
+        case paragraph(String)
+    }
+
+    /// The blocks of a release's notes, for the window to render as Apple's apps show release notes: headings,
+    /// bullets, and paragraphs, each with its wrapped lines joined into one, blank lines dropped.
+    ///
+    /// - Parameter notes: The notes, in Markdown.
+    /// - Returns: The blocks.
+    public static func blocks(of notes: String) -> [NoteBlock] {
+        var blocks: [NoteBlock] = []
+        var open = false
+        for line in notes.split(separator: "\n", omittingEmptySubsequences: false) {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if text.isEmpty {
+                open = false
+                continue
+            }
+            if text.hasPrefix("#") {
+                blocks.append(.heading(String(text.drop { $0 == "#" }).trimmingCharacters(in: .whitespaces)))
+                open = false
+            } else if text.hasSuffix(":"), !open, text.count <= 24 {
+                blocks.append(.heading(String(text.dropLast())))
+            } else if text.hasPrefix("- ") || text.hasPrefix("* ") {
+                blocks.append(.bullet(String(text.dropFirst(2))))
+                open = true
+            } else if open, let last = blocks.popLast() {
+                switch last {
+                case .bullet(let body): blocks.append(.bullet(body + " " + text))
+                case .paragraph(let body): blocks.append(.paragraph(body + " " + text))
+                case .heading: blocks += [last, .paragraph(text)]
+                }
+            } else {
+                blocks.append(.paragraph(text))
+                open = true
+            }
+        }
+        return blocks
+    }
+
     /// What can be done about the newest of `releases` from this install, in a sentence for the person.
     ///
     /// - Parameters:

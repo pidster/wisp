@@ -25,6 +25,10 @@ import Testing
             .init(
                 selection: .local(backend: "mlx", name: "Qwen3-4B-4bit"), problem: "no chat template", enabled: false),
         ]
+        /// The settings `config.json` holds.
+        var settings = AppPanel.Settings(defaultModel: "system", dailyCheck: false)
+        /// Where the command-line tool stands.
+        var status = AppInstall.Status(linkedIn: "~/.local/bin", removable: true)
         /// The backends that could not be asked.
         var unreachable: [String] = []
         /// What `confirm` answers.
@@ -96,6 +100,20 @@ import Testing
                 forget: { name in
                     self.calls.append("forget \(name)")
                     return "forgot \(name)"
+                },
+                settings: { self.settings },
+                setSetting: { path, text in
+                    self.calls.append("set \(path) \(text)")
+                    if let failure = self.throwing["setting"] { throw ConfigEdit.Failure.unknownSetting(failure) }
+                    if path == "model" { self.settings.defaultModel = text }
+                    if path == "updates.check" { self.settings.dailyCheck = text == "true" }
+                    return "\(path): → \(text)"
+                },
+                installStatus: { self.status },
+                unlink: {
+                    self.calls.append("unlink")
+                    self.status = AppInstall.Status(linkedIn: nil, removable: false)
+                    return ["removed ~/.local/bin/wisp"]
                 })
         }
 
@@ -293,5 +311,80 @@ import Testing
         let served = try #require(panel.models.first { $0.name == "system" })
         await panel.forget(served)
         #expect(!script.calls.contains("forget system"), "a served model is not forgotten")
+    }
+
+    @Test func searchMatchesEveryWordInTheNameRuntimeOrDetailIgnoringCase() async {
+        let script = Script()
+        let panel = AppPanel(services: script.services(), prompts: script.prompts)
+        await panel.refreshModels()
+        #expect(AppPanel.filter(panel.models, "").count == 3)
+        #expect(AppPanel.filter(panel.models, "GRANITE").map(\.name) == ["ollama:granite4.2:8b"])
+        #expect(AppPanel.filter(panel.models, "ollama q4_k_m").map(\.name) == ["ollama:granite4.2:8b"])
+        #expect(AppPanel.filter(panel.models, "granite mlx").isEmpty)
+        let granite = panel.models[1]
+        #expect(granite.runtime == "Ollama" && granite.bytes == 5_350_000_000 && granite.size == "5.35 GB")
+        #expect(granite.usable && !panel.models[2].usable)
+    }
+
+    @Test func theDefaultModelAndTheDailyCheckAreSetAsConfigSetDoes() async throws {
+        let script = Script()
+        let panel = AppPanel(services: script.services(), prompts: script.prompts)
+        await panel.refreshModels()
+        #expect(panel.settings == AppPanel.Settings(defaultModel: "system", dailyCheck: false))
+        await panel.makeDefault(panel.models[1])
+        #expect(script.calls.contains("set model ollama:granite4.2:8b"))
+        #expect(panel.settings.defaultModel == "ollama:granite4.2:8b")
+        script.calls = []
+        await panel.makeDefault(panel.models[2])
+        await panel.makeDefault(panel.models[1])
+        #expect(!script.calls.contains { $0.hasPrefix("set model") }, "not usable, or already the default")
+        await panel.setDailyCheck(true)
+        #expect(panel.settings.dailyCheck && panel.log.last == "updates.check: → true")
+        script.throwing["setting"] = "x"
+        await panel.setDailyCheck(false)
+        #expect(panel.settings.dailyCheck && script.asked.last?.hasPrefix("The Setting Could Not Be Changed") == true)
+    }
+
+    @Test func theToolIsRemovedOnlyOnceConfirmedAndTheStatusFollows() async {
+        let script = Script()
+        let panel = AppPanel(services: script.services(), prompts: script.prompts)
+        #expect(panel.installStatus.linkedIn == "~/.local/bin" && panel.installStatus.removable)
+        script.confirms = false
+        await panel.unlink()
+        #expect(!script.calls.contains("unlink"))
+        script.confirms = true
+        await panel.unlink()
+        #expect(script.calls.contains("unlink") && panel.installNote == "removed ~/.local/bin/wisp")
+        #expect(panel.installStatus == AppInstall.Status(linkedIn: nil, removable: false))
+        #expect(script.asked.contains { $0.hasPrefix("Remove the Command-Line Tool? | This removes") })
+    }
+
+    @Test func theUpdateHeadlineReadsAsSoftwareUpdate() async {
+        let script = Script()
+        script.releases = Self.releases
+        let older = AppPanel(services: script.services(), prompts: script.prompts, version: "0.35.3")
+        #expect(older.updateHeadline.title == "Wisp 0.35.3" && older.updateHeadline.detail == "Not checked yet.")
+        await older.checkForUpdates()
+        #expect(older.updateHeadline.title == "Wisp 0.35.4 Is Available")
+        let latest = AppPanel(services: script.services(), prompts: script.prompts, version: "0.35.4")
+        await latest.checkForUpdates()
+        #expect(latest.updateHeadline == ("Wisp Is Up to Date", "Wisp 0.35.4 is the latest release."))
+        script.failure = "offline"
+        await latest.checkForUpdates()
+        #expect(latest.updateHeadline.title == "Could Not Check for Updates")
+    }
+
+    @Test func notesAreBlocksOfHeadingsBulletsAndParagraphsWithInlineMarkdownKept() {
+        let notes =
+            "## 0.36.0\n\nAdded:\n\n- `wisp update --notes` shows\n  this version's notes.\n- **Two**.\nA paragraph\nwrapped.\n"
+        #expect(
+            AppUpdate.blocks(of: notes) == [
+                .heading("0.36.0"), .heading("Added"), .bullet("`wisp update --notes` shows this version's notes."),
+                .bullet("**Two**. A paragraph wrapped."),
+            ])
+        #expect(
+            AppUpdate.blocks(of: "Plain text.\n\nAnother: with a colon in a long line of text:") == [
+                .paragraph("Plain text."), .paragraph("Another: with a colon in a long line of text:"),
+            ])
     }
 }

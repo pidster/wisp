@@ -42,6 +42,8 @@ enum FinderLaunch {
         let sheets = Sheets(window: window)
         let panel = AppPanel(services: services(session), prompts: sheets.prompts)
         // Toolbar tabs, one pane each, as a macOS settings window has them; the window takes the selected tab's title.
+        // Read before the tabs are added: adding the first one selects it.
+        let remembered = UserDefaults.standard.string(forKey: Tabs.rememberedKey).flatMap(AppPanelView.Pane.init)
         let tabs = Tabs()
         tabs.tabStyle = .toolbar
         for pane in AppPanelView.Pane.allCases {
@@ -55,9 +57,12 @@ enum FinderLaunch {
             tabs.addTabViewItem(item)
         }
         window.contentViewController = tabs
-        // A person with wisp not yet on PATH starts at Install; anyone else at Models.
-        tabs.selectedTabViewItemIndex =
-            AppPanelView.Pane.allCases.firstIndex(of: panel.welcome.offersInstall ? .install : .models) ?? 0
+        // A person with wisp not yet on PATH starts at Install; anyone else where they left off, as System Settings
+        // does, or at Models the first time.
+        let first: AppPanelView.Pane = panel.welcome.offersInstall ? .install : remembered ?? .models
+        tabs.selectedTabViewItemIndex = AppPanelView.Pane.allCases.firstIndex(of: first) ?? 0
+        window.title = first.rawValue
+        tabs.remembers = true
         window.toolbarStyle = .preference
         window.center()
         window.delegate = controller
@@ -132,10 +137,17 @@ enum FinderLaunch {
 
     /// The window's tabs, which title the window after the selected pane, as a settings window is titled.
     @MainActor private final class Tabs: NSTabViewController {
-        /// Selects the pane and titles the window after it.
+        /// The defaults key that holds the tab last shown.
+        static let rememberedKey = "SelectedPane"
+        /// Whether a selection is remembered: not while the window is set up, when adding a tab selects it.
+        var remembers = false
+
+        /// Selects the pane, titles the window after it, and remembers it for the next opening.
         override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
             super.tabView(tabView, didSelect: tabViewItem)
-            if let label = tabViewItem?.label { view.window?.title = label }
+            guard let label = tabViewItem?.label else { return }
+            view.window?.title = label
+            if remembers { UserDefaults.standard.set(label, forKey: Self.rememberedKey) }
         }
     }
 
@@ -206,20 +218,20 @@ enum FinderLaunch {
         let folder = AppInstall.folder(nil, home: home)
         let source = AppInstall.source(of: PackageLayout.current)
         let actions = ModelActions(session: session, face: .finder)
-        let checking = session.config.updatesCheck
+        // The Finder's PATH is launchd's, without Homebrew's bin, so the cask's links are looked for there.
+        let brewBin = HomebrewMove.prefix(environment).appending(path: "bin").path
+        func linkedElsewhere() -> URL? {
+            source.app.flatMap {
+                AppInstall.linkedElsewhere(app: $0, folder: folder, path: brewBin + ":" + (environment["PATH"] ?? ""))
+            }
+        }
+        // Read when asked, since the window itself changes it.
+        func checking() -> Bool { (try? Session.loadConfig(home: Wisp.home))?.updatesCheck ?? false }
         let tools = ToolRegistry(
             runner: session.config.runner, disabled: session.config.disabledTools, custom: session.config.customTools
         ).all
         return AppPanel.Services(
-            welcome: {
-                // The Finder's PATH is launchd's, without Homebrew's bin, so the cask's links are looked for there.
-                let brewBin = HomebrewMove.prefix(environment).appending(path: "bin").path
-                let linked = source.app.flatMap {
-                    AppInstall.linkedElsewhere(
-                        app: $0, folder: folder, path: brewBin + ":" + (environment["PATH"] ?? ""))
-                }
-                return AppInstall.welcome(source: source, folder: folder, home: home, linked: linked)
-            },
+            welcome: { AppInstall.welcome(source: source, folder: folder, home: home, linked: linkedElsewhere()) },
             install: {
                 guard case .app(let app) = source else { throw AppInstall.Failure.refused(source.refusal ?? "") }
                 var lines = try AppInstall.install(app: app, folder: folder, force: false, home: home).lines
@@ -233,8 +245,8 @@ enum FinderLaunch {
                 let result = await AppUpdate.checkListing(home: Wisp.home, source: "finder", audit: session.audit)
                 return (result.releases, result.failure.map { "\($0)" })
             },
-            lastCheck: { checking ? AppUpdate.state(home: Wisp.home) : nil },
-            checkIsDue: { checking && AppUpdate.isDue(AppUpdate.state(home: Wisp.home), now: Date()) },
+            lastCheck: { checking() ? AppUpdate.state(home: Wisp.home) : nil },
+            checkIsDue: { checking() && AppUpdate.isDue(AppUpdate.state(home: Wisp.home), now: Date()) },
             update: { release in await update(to: release, source: source, session: session) },
             source: source,
             models: { await actions.list(tools: tools) },
@@ -249,7 +261,38 @@ enum FinderLaunch {
             add: { file in
                 try actions.add(file.path, workingDirectory: FileManager.default.homeDirectoryForCurrentUser)
             },
-            forget: { name in try await actions.forget(name) })
+            forget: { name in try await actions.forget(name) },
+            settings: {
+                let config = try? Session.loadConfig(home: Wisp.home)
+                return AppPanel.Settings(
+                    defaultModel: (config?.model ?? .default).description, dailyCheck: config?.updatesCheck ?? false)
+            },
+            setSetting: { path, text in
+                // As wisp config set does: checked, written, and recorded, here with the source finder.
+                let url = Wisp.home.configFile
+                let outcome = try ConfigEdit.set(path, to: text, in: try ConfigEdit.existing(at: url))
+                try ConfigEdit.write(outcome, to: url)
+                session.audit.record(.configChange, details: AuditEvent.Details.configChange(outcome, source: "finder"))
+                let old = outcome.old.map(ChatLoop.shown) ?? "(default)"
+                let new = outcome.new.map(ChatLoop.shown) ?? "(default)"
+                return "\(path): \(old) → \(new); used from the next session on"
+                    + (outcome.warning.map { " (\($0))" } ?? "")
+            },
+            installStatus: {
+                source.app.map {
+                    AppInstall.status(app: $0, folder: folder, home: home, linked: linkedElsewhere())
+                } ?? AppInstall.Status(linkedIn: nil, removable: false)
+            },
+            unlink: {
+                // As wisp uninstall does: this app's links, then the llama.cpp server's Login Item (ADR 0082).
+                guard case .app(let app) = source else { throw AppInstall.Failure.refused(source.refusal ?? "") }
+                var lines = try AppInstall.uninstall(app: app, folder: folder, home: home)
+                _ = LlamaCppAgent.follow(
+                    .uninstall, server: session.config.llamacpp.server,
+                    control: LlamaCppAgent.control(home: Wisp.home), audit: session.audit, source: "finder",
+                    say: { lines.append($0) })
+                return lines
+            })
     }
 
     /// Replaces the app with `release`, as `wisp update` does, and says what came of it.

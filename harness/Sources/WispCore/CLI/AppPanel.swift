@@ -39,6 +39,14 @@ import Observation
         public var add: @MainActor (URL) throws -> [String]
         /// Forgets a model wisp remembers that no runtime serves, returning the line to show (ADR 0092).
         public var forget: @MainActor (String) async throws -> String
+        /// The settings the window shows, as `config.json` holds them now.
+        public var settings: @MainActor () -> Settings
+        /// Sets one setting as `wisp config set` does, returning the line to show (`model: system → …`).
+        public var setSetting: @MainActor (String, String) throws -> String
+        /// Where the command-line tool stands (`AppInstall.status`).
+        public var installStatus: @MainActor () -> AppInstall.Status
+        /// Removes the command-line tool's links as `wisp uninstall` does, returning the lines to show.
+        public var unlink: @MainActor () throws -> [String]
 
         /// Creates the services.
         public init(
@@ -52,7 +60,11 @@ import Observation
             uninstall: @escaping @MainActor (String, ModelActions.UninstallDialog) async throws -> Bool,
             pull: @escaping @MainActor (String, PullDialog) async throws -> PullResult,
             add: @escaping @MainActor (URL) throws -> [String],
-            forget: @escaping @MainActor (String) async throws -> String
+            forget: @escaping @MainActor (String) async throws -> String,
+            settings: @escaping @MainActor () -> Settings,
+            setSetting: @escaping @MainActor (String, String) throws -> String,
+            installStatus: @escaping @MainActor () -> AppInstall.Status,
+            unlink: @escaping @MainActor () throws -> [String]
         ) {
             self.welcome = welcome
             self.install = install
@@ -68,6 +80,24 @@ import Observation
             self.pull = pull
             self.add = add
             self.forget = forget
+            self.settings = settings
+            self.setSetting = setSetting
+            self.installStatus = installStatus
+            self.unlink = unlink
+        }
+    }
+
+    /// The settings the window changes: the default model (`model`) and the daily check (`updates.check`).
+    public struct Settings: Equatable, Sendable {
+        /// The default model, as `--model` spells it.
+        public var defaultModel: String
+        /// Whether wisp asks GitHub once a day for a newer release.
+        public var dailyCheck: Bool
+
+        /// Creates the settings.
+        public init(defaultModel: String, dailyCheck: Bool) {
+            self.defaultModel = defaultModel
+            self.dailyCheck = dailyCheck
         }
     }
 
@@ -128,6 +158,19 @@ import Observation
         /// Whether its runtime serves it now; false for a model wisp remembers whose runtime does not, which `problem`
         /// then explains, and which can be forgotten (ADR 0092).
         public var available: Bool
+        /// The runtime, as the listing names it: `on-device`, `Ollama`, `MLX`, …
+        public var runtime: String
+        /// Bytes its weights take, or 0 when not known, so the table sorts by it.
+        public var bytes: Int
+        /// The context window wisp would use, or 0 when not known.
+        public var contextSize: Int
+        /// Whether it can serve a conversation: available, and no other problem.
+        public var usable: Bool { available && problem == nil }
+
+        /// Its size for people, or an empty string.
+        public var size: String {
+            bytes > 0 ? ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) : ""
+        }
 
         /// The row's identity: its name.
         public var id: String { name }
@@ -150,6 +193,9 @@ import Observation
             problem = entry.problem
             if case .local = entry.selection { removable = true } else { removable = false }
             available = entry.available
+            runtime = entry.runtime
+            bytes = entry.bytes ?? 0
+            contextSize = entry.contextSize ?? 0
         }
     }
 
@@ -159,8 +205,12 @@ import Observation
     public let notes: AppUpdate.Notes?
     /// The install section.
     public private(set) var welcome: AppInstall.Welcome
-    /// What the last install said, if one ran.
+    /// What the last install or uninstall said, if one ran.
     public private(set) var installNote: String?
+    /// Where the command-line tool stands.
+    public private(set) var installStatus: AppInstall.Status
+    /// The default model and the daily check, as `config.json` holds them.
+    public private(set) var settings: Settings
     /// The update section.
     public private(set) var update: UpdateState
     /// The models, as last listed.
@@ -201,7 +251,39 @@ import Observation
         self.version = version
         self.notes = notes
         welcome = services.welcome()
+        installStatus = services.installStatus()
+        settings = services.settings()
         update = .idle(Self.idleText(services.lastCheck(), current: version))
+    }
+
+    /// The models whose name, runtime, or detail holds `query`, ignoring case; every model for an empty query.
+    ///
+    /// - Parameters:
+    ///   - rows: The models.
+    ///   - query: What the search field holds.
+    /// - Returns: The matching models, in their order.
+    public static func filter(_ rows: [ModelRow], _ query: String) -> [ModelRow] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return rows }
+        return rows.filter { row in
+            let text = "\(row.name) \(row.runtime) \(row.detail)".lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
+    }
+
+    /// The Updates tab's headline and the line under it, as Software Update puts them.
+    public var updateHeadline: (title: String, detail: String) {
+        switch update {
+        case .idle(let text): ("Wisp \(version)", text)
+        case .checking: ("Checking for Updates…", "Asking GitHub for the recent releases.")
+        case .failed(let text): ("Could Not Check for Updates", text)
+        case .updating(let text): ("Updating Wisp…", text)
+        case .listed(_, let advice, let release?): ("Wisp \(release.version) Is Available", advice)
+        case .listed(let releases, let advice, nil):
+            AppUpdate.Version(version).map { "\($0)" } == releases.first?.release.version
+                || releases.isEmpty
+                ? ("Wisp Is Up to Date", "Wisp \(version) is the latest release.") : ("Wisp \(version)", advice)
+        }
     }
 
     /// What the update section says before it is asked: what the daily check last found, or that it has not run.
@@ -267,6 +349,48 @@ import Observation
             installNote = "Wisp could not be installed: \(error)"
         }
         welcome = services.welcome()
+        installStatus = services.installStatus()
+    }
+
+    /// Removes the command-line tool's links after the person confirms, as `wisp uninstall` does: only links into
+    /// this app, and wisp's own llama.cpp server's Login Item when it is registered. The app and `~/.wisp` stay.
+    public func unlink() async {
+        let yes = await prompts.confirm(
+            "Remove the Command-Line Tool?",
+            "This removes the wisp and wisp-tui links to this app\(installStatus.linkedIn.map { " from \($0)" } ?? ""), "
+                + "and wisp's own llama.cpp server's Login Item if it is registered. Wisp.app and your settings stay.",
+            "Remove")
+        guard yes else { return }
+        do {
+            installNote = try services.unlink().joined(separator: "\n")
+        } catch {
+            installNote = "The links could not be removed: \(error)"
+        }
+        welcome = services.welcome()
+        installStatus = services.installStatus()
+    }
+
+    // MARK: - Settings
+
+    /// Makes `row` the default model (`model` in `config.json`), as `wisp config set model` does.
+    ///
+    /// - Parameter row: The model; one that is not usable, or is turned off, is not made the default.
+    public func makeDefault(_ row: ModelRow) async {
+        guard row.usable, row.enabled, row.name != settings.defaultModel else { return }
+        await run("Making \(row.name) the default…") { say in say(try self.services.setSetting("model", row.name)) }
+        settings = services.settings()
+    }
+
+    /// Turns the daily check for a newer release on or off (`updates.check`).
+    ///
+    /// - Parameter on: Whether wisp asks GitHub once a day.
+    public func setDailyCheck(_ on: Bool) async {
+        do {
+            append(try services.setSetting("updates.check", on ? "true" : "false"))
+        } catch {
+            await prompts.tell("The Setting Could Not Be Changed", "\(error)")
+        }
+        settings = services.settings()
     }
 
     // MARK: - Update

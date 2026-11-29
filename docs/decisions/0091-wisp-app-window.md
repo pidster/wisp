@@ -30,7 +30,14 @@ They also asked that the terminal can do whatever the window does, in a form peo
      - Toolbar tabs, one pane per job: **Install**, **Updates**, and **Models**, the last with Add a Model and
        Activity. The window is titled after the selected pane and takes its height. It opens at Install while wisp
        is not on `PATH`, and at Models otherwise. The operator chose tabs over one long page on 2026-11-28.
-     - Each pane is a grouped form, each section's explanation in its footer.
+     - Each pane is laid out as Apple's own settings panes are (the operator asked on 2026-11-29 for it to be more
+       Apple-like): Install as a status row with the app's icon and a green check or orange warning; Updates as
+       Software Update, a headline and one primary action (**Check Now** or **Update Now**), the daily check's switch,
+       and the notes rendered as headings and bullets; Models as a native table with search and sortable columns, the
+       selected model's actions beneath it and in its context menu. The window opens at the tab last used.
+     - On the same day the operator added: **Use as Default** (`model`) and the daily check (`updates.check`), set
+       as `wisp config set` sets them and audited as `config.change` with `source` `finder`; and **Uninstall…** on the
+       Install tab, which does what `wisp uninstall` does.
      - A switch for a model's on or off state, and a menu for its other actions.
      - Title-case buttons, with an ellipsis where more input follows.
      - The system's warning symbol.

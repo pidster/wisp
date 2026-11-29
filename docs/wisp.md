@@ -1682,28 +1682,33 @@ nothing that is not registered. `wisp doctor` names it when launchd refused to s
 Items does not list ([backends.md](backends.md), "Mending it").
 
 Opening `Wisp.app` from the Finder opens a window instead of starting a conversation
-([ADR 0091](decisions/0091-wisp-app-window.md)). It has three tabs in its toolbar, and each does what the terminal
-does:
+([ADR 0091](decisions/0091-wisp-app-window.md)). It has three tabs in its toolbar, laid out as Apple's own settings
+panes are, and each does what the terminal does:
 
-- **Install** says whether wisp is on `PATH` and where, and offers **Install**, which does what `wisp install` does.
-  With something in the way, or from the disk image, it says what to do.
-- **Updates** shows the version, and **Check for Updates** lists the recent releases with their notes, as
-  `wisp update --releases` does. **Update to X.Y.Z…** installs the newest, as `wisp update` does, after asking. **Check
-  for Updates…** in the Wisp menu opens this tab and checks. Below, **What's New in Wisp X.Y.Z** shows this version's
-  notes in a few lines, with links to its release notes and to all releases on GitHub; the notes are built into the
-  app, so showing them asks GitHub nothing.
-- **Models** lists what `wisp models list` lists. Each model has a switch that turns it on or off, and a menu with
-  **Check Capabilities** and, for a local runtime's model, **Uninstall…**, which asks you to type the name. A
-  runtime that could not be asked, such as Ollama when it is not running, is named under the list, as
-  `wisp models list` names it, so a missing model has its reason beside it. A model wisp remembers that no runtime
-  serves now is greyed, with `Not available:` and what brings it back, and its menu offers **Forget…**
-  ([ADR 0092](decisions/0092-a-model-registry.md)).
-  Under the list, **Pull…** fetches a Hugging Face repository after the same questions `wisp models pull` asks, and
-  **Add GGUF File…** links a file as `wisp models add` does.
+- **Install** shows the command-line tool's state: `Installed in ~/.local/bin` (or Homebrew's `bin`) with a green
+  check, or `Not installed`. **Install** does what `wisp install` does; once installed, **Uninstall…** asks, then does
+  what `wisp uninstall` does: it removes the links to this app, and wisp's own llama.cpp server's Login Item when it
+  is registered. With something in the way, or from the disk image, it says what to do.
+- **Updates** reads as Software Update: the version, whether it is up to date or a newer release is out, and one
+  button, **Check Now** or **Update Now**. A check lists the recent releases with their notes, as
+  `wisp update --releases` does; **Update Now** installs the newest, as `wisp update` does, after asking. **Check for
+  updates daily** turns `updates.check` on or off, as `wisp config set updates.check` does. **What's New in Wisp
+  X.Y.Z** shows this version's notes, formatted, with links to its release notes and to all releases on GitHub; the
+  notes are built into the app, so showing them asks GitHub nothing. **Check for Updates…** in the Wisp menu opens
+  this tab and checks.
+- **Models** is a table of what `wisp models list` lists, with a search field and sortable columns: model (the
+  default marked **Default**), runtime, size, status, and a switch that turns it on or off. Selecting a model shows
+  its detail or why it cannot be used, with **Use as Default** (as `wisp config set model` does) and a menu of its
+  other actions, also in its context menu: **Turn On** or **Turn Off**, **Check Capabilities**, and, for a local
+  runtime's model, **Uninstall…**, which asks you to type the name. A model wisp remembers that no runtime serves now
+  is greyed and `Not available`, with what brings it back, and offers **Forget…**
+  ([ADR 0092](decisions/0092-a-model-registry.md)). With nothing selected, the runtimes that could not be asked are
+  named, as `wisp models list` names them. Under the table, **Pull…** fetches a Hugging Face repository after the same
+  questions `wisp models pull` asks, and **Choose…** links a GGUF file as `wisp models add` does.
 
-The window opens at Install while wisp is not on `PATH`, and at Models otherwise. It follows Apple's Human Interface
-Guidelines for a settings window, with the standard menu bar. What each
-model action says is kept under **Activity**, and the audit records them with `source` `finder`. Closing the window,
+The window opens at Install while wisp is not on `PATH`, and otherwise at the tab you last used, or Models the first
+time. It follows Apple's Human Interface Guidelines for a settings window, with the standard menu bar. What each model
+action says is kept under **Activity**, and the audit records every change with `source` `finder`. Closing the window,
 or Quit, ends it.
 
 ### `wisp update`
