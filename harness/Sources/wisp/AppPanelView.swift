@@ -108,6 +108,10 @@ private struct InstallPane: View {
                     Spacer()
                     if panel.welcome.offersInstall {
                         Button("Install") { panel.install() }.keyboardShortcut(.defaultAction)
+                    } else if panel.welcome.replaces != nil {
+                        Button("Use This App…") { Task { await panel.useThisApp() } }.keyboardShortcut(.defaultAction)
+                    } else if let folder = panel.welcome.blockedIn {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
                     } else if panel.installStatus.removable {
                         Button("Uninstall…") { Task { await panel.unlink() } }
                     }
@@ -123,6 +127,8 @@ private struct InstallPane: View {
             }
         }
         .formStyle(.grouped)
+        // Seen again each time the tab is shown, so something moved away in the Finder is noticed.
+        .onAppear { panel.refreshInstall() }
     }
 }
 

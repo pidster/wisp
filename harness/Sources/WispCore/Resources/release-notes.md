@@ -6,7 +6,8 @@ Added:
   **Install**, as before; **Updates**, which lists the recent releases with their notes and installs the newest; and
   **Models**, which can enable, disable, check, uninstall, pull, and add models, as `wisp models` does, and names a
   runtime it could not ask, such as Ollama when it is not running. The tabs are laid out as Apple's settings panes are:
-  Install shows whether the command-line tool is installed and offers **Uninstall…**; Updates reads as Software
+  Install shows whether the command-line tool is installed and offers **Uninstall…**, **Use This App…** when its
+  links run another Wisp, or **Show in Finder** when something is in the way; Updates reads as Software
   Update, with a **Check for updates daily** switch and the notes formatted; Models is a searchable, sortable table
   with **Use as Default**. The window opens at the tab last used.
 - The Updates tab shows this version's release notes in a few lines, with links to its release page and to all

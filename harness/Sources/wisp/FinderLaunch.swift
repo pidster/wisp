@@ -232,9 +232,9 @@ enum FinderLaunch {
         ).all
         return AppPanel.Services(
             welcome: { AppInstall.welcome(source: source, folder: folder, home: home, linked: linkedElsewhere()) },
-            install: {
+            install: { force in
                 guard case .app(let app) = source else { throw AppInstall.Failure.refused(source.refusal ?? "") }
-                var lines = try AppInstall.install(app: app, folder: folder, force: false, home: home).lines
+                var lines = try AppInstall.install(app: app, folder: folder, force: force, home: home).lines
                 // The Finder's PATH is launchd's, not a terminal's, so the advice is given as a condition.
                 let shell = ShellCompletions.detect(shellPath: environment["SHELL"])
                 lines += [""] + AppInstall.pathAdvice(folder, shell: shell, home: home, known: false)

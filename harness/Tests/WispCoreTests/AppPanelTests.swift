@@ -46,8 +46,8 @@ import Testing
         func services(source: AppInstall.Source = .app(URL(filePath: "/Applications/Wisp.app"))) -> AppPanel.Services {
             AppPanel.Services(
                 welcome: { AppInstall.Welcome(title: "Wisp is a command-line tool", text: "t", offersInstall: true) },
-                install: {
-                    self.calls.append("install")
+                install: { force in
+                    self.calls.append(force ? "install --force" : "install")
                     return ["linked wisp"]
                 },
                 releases: {
@@ -386,5 +386,25 @@ import Testing
             AppUpdate.blocks(of: "Plain text.\n\nAnother: with a colon in a long line of text:") == [
                 .paragraph("Plain text."), .paragraph("Another: with a colon in a long line of text:"),
             ])
+    }
+
+    @Test func linksToAnotherWispArePointedHereOnlyOnceConfirmed() async {
+        let script = Script()
+        var services = script.services()
+        services.welcome = {
+            AppInstall.Welcome(title: "t", text: "x", offersInstall: false, replaces: "/Applications/Wisp.app")
+        }
+        let panel = AppPanel(services: services, prompts: script.prompts)
+        script.confirms = false
+        await panel.useThisApp()
+        #expect(!script.calls.contains("install --force"))
+        script.confirms = true
+        await panel.useThisApp()
+        #expect(script.calls.contains("install --force") && panel.installNote == "linked wisp")
+        #expect(script.asked.contains { $0.contains("now run the Wisp at /Applications/Wisp.app") })
+        let fresh = AppPanel(services: script.services(), prompts: script.prompts)
+        script.calls = []
+        await fresh.useThisApp()
+        #expect(script.calls.isEmpty, "nothing to replace")
     }
 }

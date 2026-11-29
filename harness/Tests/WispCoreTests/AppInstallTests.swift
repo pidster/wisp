@@ -176,10 +176,19 @@ import Testing
         #expect(!installed.offersInstall && installed.text.contains("are installed in ~/.local/bin"))
         let file = welcome(.file)
         #expect(!file.offersInstall && file.text.contains("wisp install to see what"))
+        #expect(file.blockedIn == folder && file.replaces == nil, "Show in Finder reveals the folder")
         let disk = welcome(.nothing, source: .diskImage(app))
         #expect(!disk.offersInstall && disk.text.contains("drag it to Applications"))
         let other = AppInstall.welcome(source: .app(app), folder: folder, home: home) { _ in .link("/opt/x/wisp") }
         #expect(!other.offersInstall && other.text.contains("install --force"))
+        #expect(other.replaces == "/opt/x/wisp" && other.blockedIn == nil)
+        let otherApp = AppInstall.welcome(source: .app(app), folder: folder, home: home) { link in
+            .link("/Users/someone/Downloads/Wisp.app/Contents/MacOS/" + link.lastPathComponent)
+        }
+        #expect(otherApp.replaces == "/Users/someone/Downloads/Wisp.app")
+        #expect(
+            otherApp.text.hasPrefix("~/.local/bin has links to another Wisp, at /Users/someone/Downloads/Wisp.app."))
+        #expect(fresh.replaces == nil && fresh.blockedIn == nil && installed.replaces == nil)
     }
 }
 

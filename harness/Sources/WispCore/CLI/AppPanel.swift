@@ -13,8 +13,9 @@ import Observation
     public struct Services {
         /// The install dialog's state for the running `wisp` (`AppInstall.welcome`).
         public var welcome: @MainActor () -> AppInstall.Welcome
-        /// Links wisp onto `PATH`, returning the lines to show.
-        public var install: @MainActor () throws -> [String]
+        /// Links wisp onto `PATH`, returning the lines to show; with `true`, replacing links to another Wisp, as
+        /// `wisp install --force` does (never a file).
+        public var install: @MainActor (Bool) throws -> [String]
         /// Asks GitHub for the recent releases, kept and recorded as a check (`AppUpdate.checkListing`).
         public var releases: @MainActor () async -> (releases: [AppUpdate.Published], failure: String?)
         /// The last check's state, when `updates.check` is on and none is due; nil otherwise.
@@ -50,7 +51,8 @@ import Observation
 
         /// Creates the services.
         public init(
-            welcome: @escaping @MainActor () -> AppInstall.Welcome, install: @escaping @MainActor () throws -> [String],
+            welcome: @escaping @MainActor () -> AppInstall.Welcome,
+            install: @escaping @MainActor (Bool) throws -> [String],
             releases: @escaping @MainActor () async -> (releases: [AppUpdate.Published], failure: String?),
             lastCheck: @escaping @MainActor () -> AppUpdate.State?, checkIsDue: @escaping @MainActor () -> Bool,
             update: @escaping @MainActor (AppUpdate.Release) async -> (title: String, text: String),
@@ -344,10 +346,34 @@ import Observation
     /// Links wisp onto `PATH`, and shows what was done.
     public func install() {
         do {
-            installNote = try services.install().joined(separator: "\n")
+            installNote = try services.install(false).joined(separator: "\n")
         } catch {
             installNote = "Wisp could not be installed: \(error)"
         }
+        welcome = services.welcome()
+        installStatus = services.installStatus()
+    }
+
+    /// Points links to another Wisp at this app after the person confirms, as `wisp install --force` does: only links
+    /// are replaced, never a file, and the other Wisp stays where it is.
+    public func useThisApp() async {
+        guard let other = welcome.replaces else { return }
+        let yes = await prompts.confirm(
+            "Use This App for the Command Line?",
+            "wisp and wisp-tui now run the Wisp at \(other). Their links are pointed at this app instead; the other "
+                + "Wisp stays where it is.", "Use This App")
+        guard yes else { return }
+        do {
+            installNote = try services.install(true).joined(separator: "\n")
+        } catch {
+            installNote = "The links could not be replaced: \(error)"
+        }
+        refreshInstall()
+    }
+
+    /// Reads where the command-line tool stands again, as the Install tab does each time it is shown, so something
+    /// moved out of the way in the Finder is seen.
+    public func refreshInstall() {
         welcome = services.welcome()
         installStatus = services.installStatus()
     }

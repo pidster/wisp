@@ -413,6 +413,21 @@ public enum AppInstall {
         public var text: String
         /// Whether it offers to install.
         public var offersInstall: Bool
+        /// The other Wisp the folder's links run, when they run another and installing would replace them
+        /// (`wisp install --force`): the app, or the executable when it is in none.
+        public var replaces: String? = nil
+        /// The folder to show in the Finder when something wisp did not make is in the way there.
+        public var blockedIn: URL? = nil
+    }
+
+    /// The app an executable's path is in, `/Applications/Wisp.app` for `/Applications/Wisp.app/Contents/MacOS/wisp`;
+    /// the path itself when it is in none.
+    ///
+    /// - Parameter executable: The path a link points to.
+    /// - Returns: The app's path, or the executable's.
+    static func appPath(of executable: String) -> String {
+        guard let range = executable.range(of: ".app/Contents/MacOS/", options: .backwards) else { return executable }
+        return String(executable[..<range.lowerBound]) + ".app"
     }
 
     /// The Finder dialog for the running `wisp`, linking into `folder`.
@@ -450,16 +465,23 @@ public enum AppInstall {
         if entries.contains(where: { if case .blockedByFile = $0.action { true } else { false } }) {
             return Welcome(
                 title: title,
-                text: "Something not made by wisp is in the way in \(shown). Open a terminal and run "
+                text: "Something wisp did not make is in the way in \(shown), so nothing is replaced. Show it in the "
+                    + "Finder and move it away, then Install; or open a terminal and run "
                     + "\(app.path)/Contents/MacOS/wisp install to see what.",
-                offersInstall: false)
+                offersInstall: false, blockedIn: folder)
         }
-        if entries.contains(where: { if case .blockedByLink = $0.action { true } else { false } }) {
+        let other = entries.lazy.compactMap { entry -> String? in
+            if case .blockedByLink(let destination) = entry.action { return destination }
+            return nil
+        }.first
+        if let other {
+            let shownOther = Self.appPath(of: other)
             return Welcome(
                 title: title,
-                text: "\(shown) has links to another wisp. Open a terminal and run "
-                    + "\(app.path)/Contents/MacOS/wisp install --force to point them at this app.",
-                offersInstall: false)
+                text: "\(shown) has links to another Wisp, at \(shownOther). Use This App points them here; the other "
+                    + "Wisp stays where it is. In a terminal, \(app.path)/Contents/MacOS/wisp install --force does the "
+                    + "same.",
+                offersInstall: false, replaces: shownOther)
         }
         return Welcome(
             title: title,

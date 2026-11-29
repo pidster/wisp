@@ -1688,7 +1688,10 @@ panes are, and each does what the terminal does:
 - **Install** shows the command-line tool's state: `Installed in ~/.local/bin` (or Homebrew's `bin`) with a green
   check, or `Not installed`. **Install** does what `wisp install` does; once installed, **Uninstall…** asks, then does
   what `wisp uninstall` does: it removes the links to this app, and wisp's own llama.cpp server's Login Item when it
-  is registered. With something in the way, or from the disk image, it says what to do.
+  is registered. When the folder's links run another Wisp, **Use This App…** asks, naming it, then does what
+  `wisp install --force` does: only links are replaced, never a file, and the other Wisp stays where it is. When
+  something wisp did not make is in the way, **Show in Finder** reveals the folder; the tab looks again each time it
+  is shown. From the disk image, it says to move the app to Applications first.
 - **Updates** reads as Software Update: the version, whether it is up to date or a newer release is out, and one
   button, **Check Now** or **Update Now**. A check lists the recent releases with their notes, as
   `wisp update --releases` does; **Update Now** installs the newest, as `wisp update` does, after asking. **Check for
