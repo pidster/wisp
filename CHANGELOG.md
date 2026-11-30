@@ -14,13 +14,18 @@ Added:
   **Install**, as before; **Updates**, which lists the recent releases with their notes and installs the newest; and
   **Models**, which can enable, disable, check, uninstall, pull, and add models, as `wisp models` does, and names a
   runtime it could not ask, such as Ollama when it is not running. The tabs are laid out as Apple's settings panes are:
-  Install shows whether the command-line tool is installed and offers **Uninstall…**, **Use This App…** when its
+  Install shows whether the command-line tool is installed and offers **Uninstall…**, **Install Command-Line Tool…** when its
   links run another Wisp, or **Show in Finder** when something is in the way; Updates reads as Software
   Update, with a **Check for updates daily** switch and the notes formatted; Models is a searchable, sortable table
   with **Use as Default**. The window opens at the tab last used.
 - The Updates tab shows this version's release notes in a few lines, with links to its release page and to all
   releases on GitHub. The notes are built into the app, so nothing is asked of GitHub to show them.
   `wisp update --notes` prints the same in a terminal.
+- wisp finds GGUF models already on this Mac, in the Hugging Face cache, LM Studio's models, and Ollama's, for its
+  own llama.cpp server: `wisp models add --list` lists them with the command that adds each, and `--name` adds one
+  whose file is not named `.gguf`, such as an Ollama model, by its blob. `Wisp.app`'s Models tab lists them under
+  **Found on This Mac** with **Add**, and turns the server on: **Turn On…** finds `llama-server` in Homebrew's
+  `bin`, names it with its digest, and approves it on your word (ADR 0093).
 - `wisp models forget NAME`, and `/models forget NAME` in chat, stop wisp listing a model it remembers that no
   runtime serves now; nothing on disk changes, and a served model is refused (ADR 0092). The default policy refuses it to the model.
 - `wisp update --releases` lists the recent releases in a terminal, with their days, a few lines of notes, and the

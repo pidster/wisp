@@ -478,7 +478,8 @@ public enum AppInstall {
             let shownOther = Self.appPath(of: other)
             return Welcome(
                 title: title,
-                text: "\(shown) has links to another Wisp, at \(shownOther). Use This App points them here; the other "
+                text:
+                    "\(shown) has links to another Wisp, at \(shownOther). Install Command-Line Tool points them at this app; the other "
                     + "Wisp stays where it is. In a terminal, \(app.path)/Contents/MacOS/wisp install --force does the "
                     + "same.",
                 offersInstall: false, replaces: shownOther)

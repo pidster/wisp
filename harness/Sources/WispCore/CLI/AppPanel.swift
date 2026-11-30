@@ -36,8 +36,8 @@ import Observation
         public var uninstall: @MainActor (String, ModelActions.UninstallDialog) async throws -> Bool
         /// Pulls a model from Hugging Face through the dialog.
         public var pull: @MainActor (String, PullDialog) async throws -> PullResult
-        /// Links a GGUF file for wisp's llama.cpp server, returning the lines to show.
-        public var add: @MainActor (URL) throws -> [String]
+        /// Links a GGUF file for wisp's llama.cpp server under a name, or the file's own, returning the lines to show.
+        public var add: @MainActor (URL, String?) throws -> [String]
         /// Forgets a model wisp remembers that no runtime serves, returning the line to show (ADR 0092).
         public var forget: @MainActor (String) async throws -> String
         /// The settings the window shows, as `config.json` holds them now.
@@ -48,6 +48,15 @@ import Observation
         public var installStatus: @MainActor () -> AppInstall.Status
         /// Removes the command-line tool's links as `wisp uninstall` does, returning the lines to show.
         public var unlink: @MainActor () throws -> [String]
+        /// Whose llama.cpp server wisp uses, the approved `llama-server`, and its Login Item's state.
+        public var server: @MainActor () -> ServerStatus = { ServerStatus(mode: "off", binary: nil, agent: "") }
+        /// A `llama-server` to approve: the file chosen, or with nil the one approved already or found in Homebrew's
+        /// `bin`; nil when none is found.
+        public var serverBinary: @MainActor (URL?) throws -> ServerBinary? = { _ in nil }
+        /// Approves a binary and turns wisp's server on, or with nil turns it off, as `wisp config set` does.
+        public var setServer: @MainActor (ServerBinary?) throws -> [String] = { _ in [] }
+        /// The GGUF models found on this Mac (`GGUFDiscovery`, ADR 0093).
+        public var found: @MainActor () -> [GGUFDiscovery.Found] = { [] }
 
         /// Creates the services.
         public init(
@@ -61,7 +70,7 @@ import Observation
             check: @escaping @MainActor (String, @escaping @Sendable (String) -> Void) async throws -> Void,
             uninstall: @escaping @MainActor (String, ModelActions.UninstallDialog) async throws -> Bool,
             pull: @escaping @MainActor (String, PullDialog) async throws -> PullResult,
-            add: @escaping @MainActor (URL) throws -> [String],
+            add: @escaping @MainActor (URL, String?) throws -> [String],
             forget: @escaping @MainActor (String) async throws -> String,
             settings: @escaping @MainActor () -> Settings,
             setSetting: @escaping @MainActor (String, String) throws -> String,
@@ -86,6 +95,40 @@ import Observation
             self.setSetting = setSetting
             self.installStatus = installStatus
             self.unlink = unlink
+        }
+    }
+
+    /// Wisp's own llama.cpp server as the window shows it.
+    public struct ServerStatus: Equatable, Sendable {
+        /// `llamacpp.server`: `off`, `llama-app`, or `wisp`.
+        public var mode: String
+        /// The approved `llama-server`, or nil when none is.
+        public var binary: String?
+        /// Its Login Item's state in words; empty unless the server is wisp's.
+        public var agent: String
+
+        /// Whether wisp runs its own server.
+        public var isOn: Bool { mode == LlamaCppServer.wisp.rawValue }
+
+        /// Creates a status.
+        public init(mode: String, binary: String?, agent: String) {
+            self.mode = mode
+            self.binary = binary
+            self.agent = agent
+        }
+    }
+
+    /// A `llama-server` binary as the confirmation names it.
+    public struct ServerBinary: Equatable, Sendable {
+        /// Its path.
+        public var path: String
+        /// Its SHA-256, lower-case hex.
+        public var sha256: String
+
+        /// Creates a binary.
+        public init(path: String, sha256: String) {
+            self.path = path
+            self.sha256 = sha256
         }
     }
 
@@ -115,6 +158,10 @@ import Observation
         public var file: @MainActor () async -> URL?
         /// Tells the person something that needs no answer: a headline and text.
         public var tell: @MainActor (String, String) async -> Void
+        /// Asks with a headline, text, and buttons, the first the default; the index chosen, or nil for Cancel.
+        public var choose: @MainActor (String, String, [String]) async -> Int? = { _, _, _ in nil }
+        /// Asks for a `llama-server` binary; nil when they cancel.
+        public var binary: @MainActor () async -> URL? = { nil }
 
         /// Creates the prompts.
         public init(
@@ -213,6 +260,10 @@ import Observation
     public private(set) var installStatus: AppInstall.Status
     /// The default model and the daily check, as `config.json` holds them.
     public private(set) var settings: Settings
+    /// Wisp's own llama.cpp server.
+    public private(set) var server = ServerStatus(mode: "off", binary: nil, agent: "")
+    /// The GGUF models found on this Mac that are not linked yet, shown while wisp's server is on.
+    public private(set) var found: [GGUFDiscovery.Found] = []
     /// The update section.
     public private(set) var update: UpdateState
     /// The models, as last listed.
@@ -356,12 +407,12 @@ import Observation
 
     /// Points links to another Wisp at this app after the person confirms, as `wisp install --force` does: only links
     /// are replaced, never a file, and the other Wisp stays where it is.
-    public func useThisApp() async {
+    public func replaceLinks() async {
         guard let other = welcome.replaces else { return }
         let yes = await prompts.confirm(
-            "Use This App for the Command Line?",
+            "Install the Command-Line Tool from This App?",
             "wisp and wisp-tui now run the Wisp at \(other). Their links are pointed at this app instead; the other "
-                + "Wisp stays where it is.", "Use This App")
+                + "Wisp stays where it is.", "Install")
         guard yes else { return }
         do {
             installNote = try services.install(true).joined(separator: "\n")
@@ -464,6 +515,8 @@ import Observation
         defer { listing = false }
         let listing = await services.models()
         models = listing.shown(all: false).map(ModelRow.init)
+        server = services.server()
+        found = server.isOn ? services.found().filter { !Self.isAdded($0) } : []
         unreachable = listing.unreachable.map(Self.unreachableNote)
     }
 
@@ -551,7 +604,76 @@ import Observation
     public func add() async {
         guard let file = await prompts.file() else { return }
         await run("Adding \(file.lastPathComponent)…") { say in
-            for line in try self.services.add(file) { say(line) }
+            for line in try self.services.add(file, nil) { say(line) }
+        }
+    }
+
+    /// Whether a found model is linked already, under any name.
+    ///
+    /// - Parameter found: The model.
+    /// - Returns: True when linked.
+    static func isAdded(_ found: GGUFDiscovery.Found) -> Bool {
+        if case .added = found.state { return true }
+        return false
+    }
+
+    /// Links a model found on this Mac under its name, as `wisp models add PATH --name NAME` does (ADR 0093).
+    ///
+    /// - Parameter found: The model.
+    public func add(_ found: GGUFDiscovery.Found) async {
+        guard found.state == .new else { return }
+        await run("Adding \(found.name)…") { say in
+            for line in try self.services.add(found.path, found.name) { say(line) }
+        }
+    }
+
+    // MARK: - wisp's llama.cpp server
+
+    /// Turns wisp's own llama.cpp server on after the person confirms the `llama-server` it will run, named by path
+    /// and digest, as `wisp config set llamacpp.serverPath` and `llamacpp.server wisp` do (ADR 0093, decision 4):
+    /// the one approved already or found in Homebrew's `bin`, or one they choose.
+    public func turnOnServer() async {
+        var binary = try? services.serverBinary(nil)
+        for _ in 0..<3 {
+            guard let current = binary else {
+                guard let chosen = await prompts.binary() else { return }
+                do {
+                    binary = try services.serverBinary(chosen)
+                } catch {
+                    await prompts.tell("Wisp Cannot Run This File", "\(error)")
+                    return
+                }
+                continue
+            }
+            let answer = await prompts.choose(
+                "Turn On Wisp’s llama.cpp Server?",
+                "Wisp approves and runs \(current.path)\n\nSHA-256 \(current.sha256)\n\nIt serves the models you add, "
+                    + "and a Login Item keeps it running; you can turn that off in System Settings or here.",
+                ["Turn On", "Choose…"])
+            switch answer {
+            case 0:
+                await run("Turning on wisp’s llama.cpp server…") { say in
+                    for line in try self.services.setServer(current) { say(line) }
+                }
+                return
+            case 1:
+                binary = nil
+            default:
+                return
+            }
+        }
+    }
+
+    /// Turns wisp's own llama.cpp server off after the person confirms, as `wisp config set llamacpp.server off`
+    /// does: its Login Item is unregistered; the approval and the linked models stay.
+    public func turnOffServer() async {
+        let yes = await prompts.confirm(
+            "Turn Off Wisp’s llama.cpp Server?",
+            "The server stops and its Login Item is removed. The models you added stay linked for when you turn it on "
+                + "again.", "Turn Off")
+        guard yes else { return }
+        await run("Turning off wisp’s llama.cpp server…") { say in
+            for line in try self.services.setServer(nil) { say(line) }
         }
     }
 

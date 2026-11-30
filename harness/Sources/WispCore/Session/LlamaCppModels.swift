@@ -151,13 +151,18 @@ public struct LlamaCppModels: Equatable, Sendable {
     /// Hugging Face cache's snapshot) keeps the name the person sees. The folder is made, owner only, when missing.
     /// The file is never copied or moved. Adding the same file again changes nothing.
     ///
+    /// With `name`, the link takes that name instead, and the file's own name need not end in `.gguf`: an Ollama blob,
+    /// named by its digest, is added this way ([ADR 0093](../../../../docs/decisions/0093-find-gguf-models-and-start-the-server-from-the-app.md),
+    /// decision 2). The file must begin with GGUF's magic bytes either way.
+    ///
     /// - Parameters:
     ///   - path: The file, as typed: absolute, `~/…`, or relative to `workingDirectory`.
+    ///   - name: The model's name, or nil to take it from the file's.
     ///   - workingDirectory: Where a relative path starts.
     /// - Returns: The link, and whether it was there already.
-    /// - Throws: `Failure` for a path that is not a readable GGUF file whose name makes a model name, or a name
-    ///   linked to another file; the file system's error when the link cannot be made.
-    public func add(_ path: String, workingDirectory: URL) throws -> Added {
+    /// - Throws: `Failure` for a path that is not a readable GGUF file whose name (or `name`) makes a model name, or a
+    ///   name linked to another file; the file system's error when the link cannot be made.
+    public func add(_ path: String, name: String? = nil, workingDirectory: URL) throws -> Added {
         let manager = FileManager.default
         let expanded = (path as NSString).expandingTildeInPath
         // Not standardised: Foundation's standardising, like its resolving, drops `/private` from `/private/var`.
@@ -168,7 +173,11 @@ public struct LlamaCppModels: Equatable, Sendable {
         guard values?.isRegularFile == true, manager.isReadableFile(atPath: real.path) else {
             throw Failure.notAFile(given.path)
         }
-        let name = try Self.name(of: given)
+        let name =
+            try name.map { name in
+                guard SafeName.isValid(name), !name.hasPrefix(".") else { throw Failure.badName(name) }
+                return name
+            } ?? Self.name(of: given)
         guard let handle = FileHandle(forReadingAtPath: real.path) else { throw Failure.notAFile(given.path) }
         let head = (try? handle.read(upToCount: Self.magic.count)) ?? nil
         try? handle.close()

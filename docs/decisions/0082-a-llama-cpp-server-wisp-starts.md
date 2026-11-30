@@ -208,3 +208,5 @@ and `wisp llamacpp agent repair` are refused, naming the holder's own command
 to the app's own `wisp`, as a link does, was judged and set aside: the two may be different versions, and the person
 running the app's own command sees which install acts. Tested with fakes, and the read checked against this Mac's
 `launchctl print`.
+
+Amended 2026-11-29 by [ADR 0093](0093-find-gguf-models-and-start-the-server-from-the-app.md) (proposed): wisp looks for GGUF models in the Hugging Face cache, LM Studio's, and Ollama's when asked, and `Wisp.app` can approve a `llama-server` and turn the server on, on the person's word.

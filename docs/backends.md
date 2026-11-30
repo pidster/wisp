@@ -293,7 +293,10 @@ llama-server -m ~/models/Qwen3-8B-Q4_K_M.gguf -c 32768
 - **The models wisp's server knows.** Under `wisp`, the `llamacpp:` models are the GGUF files you add with
   `wisp models add PATH` (or chat's `/models add PATH`), each linked into wisp's llama.cpp models folder,
   `~/Library/Application Support/Wisp/llamacpp/models` (ADR 0082, decision 2), as `<name>.gguf` pointing to the
-  file's real path. The file is never copied or moved, and wisp does not look for GGUF files anywhere else. The name
+  file's real path. The file is never copied or moved. wisp looks for GGUF files only when asked, in the Hugging Face cache, LM Studio's
+  models, and Ollama's, for `wisp models add --list` and `Wisp.app`'s **Found on This Mac**
+  ([ADR 0093](decisions/0093-find-gguf-models-and-start-the-server-from-the-app.md)); an Ollama model is added by its
+  blob, under a name, with `--name`. The name
   is the file's name without `.gguf`, which is how llama-server's router names each file in `--models-dir` (probed on
   2026-10-29, [measurements.md](measurements.md), "A llama.cpp router for wisp's models"), so the folder is what the
   router will be started on. A file is added only if its name ends in `.gguf`, it begins with GGUF's magic bytes, and

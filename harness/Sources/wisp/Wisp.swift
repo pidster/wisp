@@ -1129,18 +1129,40 @@ struct Models: AsyncParsableCommand {
                 + "a path that is not a readable GGUF file (its name ends in .gguf and it begins with GGUF's magic "
                 + "bytes), a name that is not 1-64 characters from [A-Za-z0-9._-], or a name linked to another file. "
                 + "Adding the same file again changes nothing. 'wisp models uninstall llamacpp:<name>' removes the "
-                + "link, never the file.")
+                + "link, never the file. --name names it otherwise, and lets a file whose name does not end in .gguf "
+                + "(an Ollama blob) be added; --list lists the GGUF models already in the Hugging Face cache, LM "
+                + "Studio's models, and Ollama's, with the command that adds each (ADR 0093).")
 
         @Argument(
             help: "The GGUF file, such as ~/models/Qwen3-8B-Q4_K_M.gguf.", completion: .file(extensions: ["gguf"]))
-        var path: String
+        var path: String?
+
+        @Option(help: "The model's name, for a file whose own name does not give it, such as an Ollama blob.")
+        var name: String?
+
+        @Flag(help: "List the GGUF models in the Hugging Face cache, LM Studio's, and Ollama's, and how to add each.")
+        var list = false
+
+        func validate() throws {
+            if list && (path != nil || name != nil) { throw ValidationError("--list takes no file or --name") }
+            if !list && path == nil { throw ValidationError("give the GGUF file to add, or --list") }
+        }
 
         func run() async throws {
+            if list {
+                // ADR 0093: what the three sources hold, read-only, against the links already made.
+                let environment = ProcessInfo.processInfo.environment
+                let places = GGUFDiscovery.Places.standard(
+                    environment: environment, home: ShellCompletions.home(environment: environment))
+                let found = GGUFDiscovery.find(in: places, linked: LlamaCppModels(home: Wisp.home).linked())
+                for line in GGUFDiscovery.lines(found) { print(line) }
+                return
+            }
             let session = try Wisp.begin(.init(entryPoint: .models))
             defer { session.end() }
             do {
                 let lines = try ModelActions(session: session, face: .cli).add(
-                    path, workingDirectory: URL(filePath: FileManager.default.currentDirectoryPath))
+                    path ?? "", name: name, workingDirectory: URL(filePath: FileManager.default.currentDirectoryPath))
                 for line in lines { print(line) }
             } catch {
                 // A refusal is the file's or the setting's, not the command line's: no usage after it.

@@ -93,8 +93,8 @@ import Testing
                     return PullResult(
                         outcome: .fetched, repository: text, selection: "mlx:x", fetched: 10, closing: "it is mlx:x")
                 },
-                add: { file in
-                    self.calls.append("add \(file.lastPathComponent)")
+                add: { file, name in
+                    self.calls.append("add \(file.lastPathComponent)" + (name.map { " as \($0)" } ?? ""))
                     return ["linked \(file.lastPathComponent)"]
                 },
                 forget: { name in
@@ -396,15 +396,91 @@ import Testing
         }
         let panel = AppPanel(services: services, prompts: script.prompts)
         script.confirms = false
-        await panel.useThisApp()
+        await panel.replaceLinks()
         #expect(!script.calls.contains("install --force"))
         script.confirms = true
-        await panel.useThisApp()
+        await panel.replaceLinks()
         #expect(script.calls.contains("install --force") && panel.installNote == "linked wisp")
         #expect(script.asked.contains { $0.contains("now run the Wisp at /Applications/Wisp.app") })
         let fresh = AppPanel(services: script.services(), prompts: script.prompts)
         script.calls = []
-        await fresh.useThisApp()
+        await fresh.replaceLinks()
         #expect(script.calls.isEmpty, "nothing to replace")
+    }
+
+    /// A panel whose server is off, `llama-server` found in Homebrew's bin, and two models found, one linked.
+    private static func serverPanel(
+        _ script: Script, choices: [Int?], chosen: URL? = nil
+    ) -> (AppPanel, Box) {
+        let box = Box()
+        box.choices = choices
+        var services = script.services()
+        services.server = { box.status }
+        services.serverBinary = { url in
+            url.map { AppPanel.ServerBinary(path: $0.path, sha256: "cafe") }
+                ?? AppPanel.ServerBinary(path: "/opt/homebrew/bin/llama-server", sha256: "beef")
+        }
+        services.setServer = { binary in
+            box.set.append(binary?.path ?? "off")
+            box.status = AppPanel.ServerStatus(
+                mode: binary == nil ? "off" : "wisp", binary: binary?.path, agent: binary == nil ? "" : "registered")
+            return ["llamacpp.server: → \(binary == nil ? "off" : "wisp")"]
+        }
+        services.found = {
+            [
+                GGUFDiscovery.Found(
+                    name: "granite4.2-8b", path: URL(filePath: "/o/blobs/sha256-aa"), source: .ollama, bytes: 5,
+                    note: nil, state: .new),
+                GGUFDiscovery.Found(
+                    name: "linked", path: URL(filePath: "/o/blobs/sha256-bb"), source: .ollama, bytes: 5, note: nil,
+                    state: .added("linked")),
+            ]
+        }
+        var prompts = script.prompts
+        prompts.choose = { title, _, _ in
+            box.asked.append(title)
+            return box.choices.isEmpty ? nil : box.choices.removeFirst()
+        }
+        prompts.binary = { chosen }
+        return (AppPanel(services: services, prompts: prompts), box)
+    }
+
+    /// What the scripted server saw.
+    @MainActor final class Box {
+        var status = AppPanel.ServerStatus(mode: "off", binary: nil, agent: "")
+        var set: [String] = []
+        var choices: [Int?] = []
+        var asked: [String] = []
+    }
+
+    @Test func theServerIsTurnedOnWithTheBinaryNamedAndOffOnlyOnceConfirmed() async {
+        let script = Script()
+        let (cancelled, untouched) = Self.serverPanel(script, choices: [nil])
+        await cancelled.turnOnServer()
+        #expect(untouched.set.isEmpty && untouched.asked == ["Turn On Wisp’s llama.cpp Server?"])
+
+        let (panel, box) = Self.serverPanel(script, choices: [0])
+        await panel.refreshModels()
+        #expect(!panel.server.isOn && panel.found.isEmpty, "nothing is offered while the server is off")
+        await panel.turnOnServer()
+        #expect(box.set == ["/opt/homebrew/bin/llama-server"] && panel.server.isOn)
+        #expect(panel.found.map(\.name) == ["granite4.2-8b"], "found once on, a linked model left out")
+        await panel.add(panel.found[0])
+        #expect(script.calls.contains("add sha256-aa as granite4.2-8b"))
+
+        script.confirms = false
+        await panel.turnOffServer()
+        #expect(box.set.count == 1)
+        script.confirms = true
+        await panel.turnOffServer()
+        #expect(box.set.last == "off" && !panel.server.isOn && panel.found.isEmpty)
+    }
+
+    @Test func anotherBinaryCanBeChosenBeforeTurningOn() async {
+        let script = Script()
+        let (panel, box) = Self.serverPanel(
+            script, choices: [1, 0], chosen: URL(filePath: "/usr/local/bin/llama-server"))
+        await panel.turnOnServer()
+        #expect(box.set == ["/usr/local/bin/llama-server"] && box.asked.count == 2)
     }
 }

@@ -30,7 +30,7 @@ struct AppPanelView: View {
             switch self {
             case .install: CGSize(width: 620, height: 300)
             case .updates: CGSize(width: 620, height: 600)
-            case .models: CGSize(width: 720, height: 640)
+            case .models: CGSize(width: 720, height: 720)
             }
         }
     }
@@ -107,9 +107,10 @@ private struct InstallPane: View {
                     }
                     Spacer()
                     if panel.welcome.offersInstall {
-                        Button("Install") { panel.install() }.keyboardShortcut(.defaultAction)
+                        Button("Install Command-Line Tool") { panel.install() }.keyboardShortcut(.defaultAction)
                     } else if panel.welcome.replaces != nil {
-                        Button("Use This App…") { Task { await panel.useThisApp() } }.keyboardShortcut(.defaultAction)
+                        Button("Install Command-Line Tool…") { Task { await panel.replaceLinks() } }.keyboardShortcut(
+                            .defaultAction)
                     } else if let folder = panel.welcome.blockedIn {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
                     } else if panel.installStatus.removable {
@@ -303,11 +304,13 @@ private struct ModelsPane: View {
             actionBar
             Divider()
             Form {
+                server
+                if !panel.found.isEmpty { found }
                 addModel
                 if !panel.log.isEmpty { activity }
             }
             .formStyle(.grouped)
-            .frame(height: 250)
+            .frame(height: 330)
         }
     }
 
@@ -400,6 +403,77 @@ private struct ModelsPane: View {
             }
         } else {
             Button("Forget…") { Task { await panel.forget(row) } }
+        }
+    }
+
+    /// Wisp's own llama.cpp server: whether it is on, the `llama-server` it runs, its Login Item, and Turn On or Off
+    /// (ADR 0093, decision 4).
+    private var server: some View {
+        Section {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Wisp’s llama.cpp Server")
+                    if panel.server.isOn {
+                        StatusLabel(
+                            text: panel.server.agent.isEmpty ? "On" : "On · \(panel.server.agent)", good: true)
+                    } else {
+                        Text(
+                            panel.server.mode == LlamaCppServer.llamaApp.rawValue
+                                ? "Off · wisp uses Llama.app’s server" : "Off"
+                        )
+                        .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if panel.server.isOn {
+                    Button("Turn Off…") { Task { await panel.turnOffServer() } }
+                } else {
+                    Button("Turn On…") { Task { await panel.turnOnServer() } }
+                }
+            }
+            .disabled(panel.busy != nil)
+            if let binary = panel.server.binary {
+                LabeledContent("llama-server", value: binary).font(.callout).textSelection(.enabled)
+            }
+        } header: {
+            Text("llama.cpp Server")
+        } footer: {
+            Text(
+                "Wisp runs llama-server, which you install with Homebrew, as a router over the GGUF models you add; a "
+                    + "Login Item keeps it running."
+            )
+            .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    /// The GGUF models already on this Mac, in the Hugging Face cache, LM Studio's, and Ollama's, not yet added
+    /// (ADR 0093, decisions 1 and 3).
+    private var found: some View {
+        Section {
+            ForEach(panel.found) { model in
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.name)
+                        Text("\(model.source.rawValue) · \(model.size)").font(.caption).foregroundStyle(.secondary)
+                        if let note = model.note {
+                            Text(note).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if case .nameTaken = model.state {
+                            Text("The name is taken; add it in a terminal with another --name.").font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Button("Add") { Task { await panel.add(model) } }
+                        .disabled(panel.busy != nil || model.state != .new)
+                }
+                .help(model.path.path)
+            }
+        } header: {
+            Text("Found on This Mac")
+        } footer: {
+            Text("Adding links the file for wisp’s llama.cpp server; it is never copied or moved.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 

@@ -226,7 +226,7 @@ public struct LlamaCppServerBinary: Equatable, Sendable {
     /// - Parameter path: The absolute path, as given.
     /// - Returns: Where it resolves and its digest.
     /// - Throws: `Failure`.
-    static func inspect(_ path: String) throws -> Inspected {
+    public static func inspect(_ path: String) throws -> Inspected {
         let resolved = CommandPolicy.canonical(path)
         let manager = FileManager.default
         guard manager.fileExists(atPath: resolved) else { throw Failure.notFound(path) }

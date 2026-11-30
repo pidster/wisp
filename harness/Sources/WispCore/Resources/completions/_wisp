@@ -247,6 +247,8 @@ _wisp_models_add() {
     local -i ret=1
     local -ar arg_specs=(
         ':path:_files -g '\''*.gguf'\'''
+        '--name[The model'\''s name, for a file whose own name does not give it, such as an Ollama blob.]:name:'
+        '--list[List the GGUF models in the Hugging Face cache, LM Studio'\''s, and Ollama'\''s, and how to add each.]'
         '--version[Show the version.]'
         '(-h --help)'{-h,--help}'[Show help information.]'
     )

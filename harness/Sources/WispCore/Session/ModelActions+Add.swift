@@ -8,11 +8,12 @@ extension ModelActions {
     ///
     /// - Parameters:
     ///   - path: The file, as typed: absolute, `~/…`, or relative to `workingDirectory`.
+    ///   - name: The model's name, or nil to take it from the file's (ADR 0093, decision 2).
     ///   - workingDirectory: Where a relative path starts.
     /// - Returns: The lines for the person: what was linked, and how to use it.
     /// - Throws: `Failure.notForTheModel` from the tool; `LlamaCppModels.Failure` for another server's setting or a
     ///   file that cannot be added; the file system's error when the link cannot be made.
-    public func add(_ path: String, workingDirectory: URL) throws -> [String] {
+    public func add(_ path: String, name: String? = nil, workingDirectory: URL) throws -> [String] {
         guard face != .tool else { throw Failure.notForTheModel(Action.add.rawValue) }
         let models = LlamaCppModels(home: session.home)
         func record(_ outcome: String, link: LlamaCppModels.Link?, reason: String?) {
@@ -30,7 +31,7 @@ extension ModelActions {
         do {
             let server = session.config.llamacpp.server
             guard server == .wisp else { throw LlamaCppModels.Failure.notWispsServer(server) }
-            added = try models.add(path, workingDirectory: workingDirectory)
+            added = try models.add(path, name: name, workingDirectory: workingDirectory)
         } catch {
             record("refused", link: nil, reason: "\(error)")
             throw error

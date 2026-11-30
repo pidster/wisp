@@ -1019,11 +1019,36 @@ Adds a GGUF file for wisp's own llama.cpp server, `llamacpp.server wisp`
 models folder, `~/Library/Application Support/Wisp/llamacpp/models` (`$WISP_HOME/support/llamacpp/models` when
 `WISP_HOME` is set). The link is `<name>.gguf`, pointing to the file's real path; the file is never copied or moved.
 The model is `llamacpp:<name>`, the file's name without `.gguf`, as llama-server's router names each file in its
-`--models-dir`. wisp does not look for GGUF files anywhere else: the folder holds what you add.
+`--models-dir`. The folder holds what you add.
 
 ```
 $ wisp models add ~/models/Ternary-Bonsai-2-9B-Q2_0.gguf
 added llamacpp:Ternary-Bonsai-2-9B-Q2_0: …/Wisp/llamacpp/models/Ternary-Bonsai-2-9B-Q2_0.gguf links to /Users/you/models/Ternary-Bonsai-2-9B-Q2_0.gguf (3.3 GB), which stays where it is
+```
+
+`--name NAME` names the model otherwise, and lets a file whose name does not end in `.gguf`, such as an Ollama blob,
+be added; the file must still begin with GGUF's magic bytes. `wisp models add --list` lists the GGUF models already
+on this Mac in three places, and the command that adds each ([ADR 0093](decisions/0093-find-gguf-models-and-start-the-server-from-the-app.md)):
+
+| Source | Where | Named |
+| --- | --- | --- |
+| Hugging Face | `$HF_HUB_CACHE`, else `$HF_HOME/hub`, else `~/.cache/huggingface/hub`: each snapshot's `.gguf` files | The file's name without `.gguf` |
+| LM Studio | `~/.lmstudio/models`, up to three folders down | The file's name without `.gguf` |
+| Ollama | `$OLLAMA_MODELS`, else `~/.ollama/models`: each manifest's weights, a blob named by its digest | `<name>-<tag>`, such as `granite4.2-8b` |
+
+A vision projector (`mmproj…`) and every part of a split model but its first are left out. An Ollama model with a
+projector or draft layer is listed with a note that only its weights are served: its vision or drafting is lost, and
+llama-server uses the GGUF's own chat template, not Ollama's. A model already linked says under which name; one whose
+name links another file says to add it with another `--name`. Listing only reads: nothing is copied, moved, or
+written.
+
+```
+$ wisp models add --list
+granite4.2-8b  Ollama  5.35 GB
+    wisp models add /Users/you/.ollama/models/blobs/sha256-16a9… --name granite4.2-8b
+gemma4-12b  Ollama  7.38 GB
+    only its weights are served: vision and drafting are lost
+    wisp models add /Users/you/.ollama/models/blobs/sha256-bb72… --name gemma4-12b
 ```
 
 | Rule | Detail |
@@ -1686,9 +1711,9 @@ Opening `Wisp.app` from the Finder opens a window instead of starting a conversa
 panes are, and each does what the terminal does:
 
 - **Install** shows the command-line tool's state: `Installed in ~/.local/bin` (or Homebrew's `bin`) with a green
-  check, or `Not installed`. **Install** does what `wisp install` does; once installed, **Uninstall…** asks, then does
+  check, or `Not installed`. **Install Command-Line Tool** does what `wisp install` does; once installed, **Uninstall…** asks, then does
   what `wisp uninstall` does: it removes the links to this app, and wisp's own llama.cpp server's Login Item when it
-  is registered. When the folder's links run another Wisp, **Use This App…** asks, naming it, then does what
+  is registered. When the folder's links run another Wisp, **Install Command-Line Tool…** asks, naming it, then does what
   `wisp install --force` does: only links are replaced, never a file, and the other Wisp stays where it is. When
   something wisp did not make is in the way, **Show in Finder** reveals the folder; the tab looks again each time it
   is shown. From the disk image, it says to move the app to Applications first.
@@ -1707,7 +1732,13 @@ panes are, and each does what the terminal does:
   is greyed and `Not available`, with what brings it back, and offers **Forget…**
   ([ADR 0092](decisions/0092-a-model-registry.md)). With nothing selected, the runtimes that could not be asked are
   named, as `wisp models list` names them. Under the table, **Pull…** fetches a Hugging Face repository after the same
-  questions `wisp models pull` asks, and **Choose…** links a GGUF file as `wisp models add` does.
+  questions `wisp models pull` asks, and **Choose…** links a GGUF file as `wisp models add` does. **llama.cpp Server**
+  shows whether wisp's own server is on, the `llama-server` it runs, and its Login Item. **Turn On…** looks for
+  `llama-server` in Homebrew's `bin` (or uses the one approved), shows its path and SHA-256, and on **Turn On**
+  approves it and sets `llamacpp.server wisp`, as `wisp config set` does both; **Choose…** picks another binary.
+  **Turn Off…** sets `llamacpp.server off`. While the server is on, **Found on This Mac** lists the models
+  `wisp models add --list` finds that are not added yet, each with **Add**
+  ([ADR 0093](decisions/0093-find-gguf-models-and-start-the-server-from-the-app.md)).
 
 The window opens at Install while wisp is not on `PATH`, and otherwise at the tab you last used, or Models the first
 time. It follows Apple's Human Interface Guidelines for a settings window, with the standard menu bar. What each model

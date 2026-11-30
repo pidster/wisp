@@ -230,7 +230,7 @@ enum FinderLaunch {
         let tools = ToolRegistry(
             runner: session.config.runner, disabled: session.config.disabledTools, custom: session.config.customTools
         ).all
-        return AppPanel.Services(
+        var services = AppPanel.Services(
             welcome: { AppInstall.welcome(source: source, folder: folder, home: home, linked: linkedElsewhere()) },
             install: { force in
                 guard case .app(let app) = source else { throw AppInstall.Failure.refused(source.refusal ?? "") }
@@ -258,8 +258,9 @@ enum FinderLaunch {
                 try await actions.uninstall(name, purgeCache: false, yes: false, dialog: dialog)
             },
             pull: { text, dialog in try await actions.pull(text, dialog: dialog) },
-            add: { file in
-                try actions.add(file.path, workingDirectory: FileManager.default.homeDirectoryForCurrentUser)
+            add: { file, name in
+                try actions.add(
+                    file.path, name: name, workingDirectory: FileManager.default.homeDirectoryForCurrentUser)
             },
             forget: { name in try await actions.forget(name) },
             settings: {
@@ -293,6 +294,83 @@ enum FinderLaunch {
                     say: { lines.append($0) })
                 return lines
             })
+        services.server = { serverStatus() }
+        services.serverBinary = { chosen in try serverBinary(chosen) }
+        services.setServer = { binary in try setServer(binary, session: session) }
+        services.found = {
+            GGUFDiscovery.find(
+                in: GGUFDiscovery.Places.standard(environment: environment, home: home),
+                linked: LlamaCppModels(home: Wisp.home).linked())
+        }
+        return services
+    }
+
+    /// Wisp's own llama.cpp server as the window shows it: the setting, the approved binary, and the Login Item.
+    @MainActor private static func serverStatus() -> AppPanel.ServerStatus {
+        guard let config = try? Session.loadConfig(home: Wisp.home) else {
+            return AppPanel.ServerStatus(mode: "off", binary: nil, agent: "")
+        }
+        let mode = config.llamacpp.server
+        let binary = try? LlamaCppServerBinary(home: Wisp.home).check(config.llamacpp.serverPath)
+        return AppPanel.ServerStatus(
+            mode: mode.rawValue, binary: binary?.executable.path,
+            agent: mode == .wisp ? LlamaCppAgent.control(home: Wisp.home).state().text : "")
+    }
+
+    /// Where `llama-server` is looked for when none is approved: Homebrew's `bin` on Apple silicon, then on Intel.
+    static let serverCandidates = ["/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server"]
+
+    /// The `llama-server` to approve: the file chosen; else the one approved already, if it still checks; else the
+    /// first found in Homebrew's `bin`; nil when none is.
+    ///
+    /// - Parameter chosen: The file the person chose, or nil.
+    /// - Returns: The binary, with its digest.
+    /// - Throws: `LlamaCppServerBinary.Failure` for a chosen file that is not an executable.
+    @MainActor private static func serverBinary(_ chosen: URL?) throws -> AppPanel.ServerBinary? {
+        if let chosen {
+            let inspected = try LlamaCppServerBinary.inspect(chosen.path)
+            return AppPanel.ServerBinary(path: inspected.path, sha256: inspected.sha256)
+        }
+        let config = try? Session.loadConfig(home: Wisp.home)
+        if let approved = try? LlamaCppServerBinary(home: Wisp.home).check(config?.llamacpp.serverPath) {
+            return AppPanel.ServerBinary(
+                path: config?.llamacpp.serverPath ?? approved.executable.path, sha256: approved.sha256)
+        }
+        for path in serverCandidates {
+            if let inspected = try? LlamaCppServerBinary.inspect(path) {
+                return AppPanel.ServerBinary(path: inspected.path, sha256: inspected.sha256)
+            }
+        }
+        return nil
+    }
+
+    /// Approves `binary` and turns wisp's own server on, or with nil turns it off, as `wisp config set
+    /// llamacpp.serverPath` and `wisp config set llamacpp.server` do: each change audited with the source `finder`,
+    /// and the Login Item registered or unregistered (ADR 0082, ADR 0093).
+    ///
+    /// - Parameters:
+    ///   - binary: The binary to approve, or nil to turn the server off.
+    ///   - session: The window's session, whose audit records the changes.
+    /// - Returns: The lines to show.
+    /// - Throws: The approval's or the edit's failure.
+    @MainActor private static func setServer(_ binary: AppPanel.ServerBinary?, session: Session) throws -> [String] {
+        var lines: [String] = []
+        let url = Wisp.home.configFile
+        if let binary {
+            let change = try LlamaCppServerBinary(home: Wisp.home).change(
+                binary.path, configFile: url, workingDirectory: FileManager.default.homeDirectoryForCurrentUser,
+                audit: session.audit, source: "finder")
+            lines += change.lines
+        }
+        let mode: LlamaCppServer = binary == nil ? .off : .wisp
+        let outcome = try ConfigEdit.set("llamacpp.server", to: mode.rawValue, in: try ConfigEdit.existing(at: url))
+        try ConfigEdit.write(outcome, to: url)
+        session.audit.record(.configChange, details: AuditEvent.Details.configChange(outcome, source: "finder"))
+        lines.append("llamacpp.server: \(outcome.old.map(ChatLoop.shown) ?? "(default)") → \(mode.rawValue)")
+        _ = LlamaCppAgent.follow(
+            .server, server: mode, control: LlamaCppAgent.control(home: Wisp.home), audit: session.audit,
+            source: "finder", say: { lines.append($0) })
+        return lines
     }
 
     /// Replaces the app with `release`, as `wisp update` does, and says what came of it.
@@ -351,7 +429,7 @@ enum FinderLaunch {
 
     /// The panel's prompts.
     var prompts: AppPanel.Prompts {
-        AppPanel.Prompts(
+        var prompts = AppPanel.Prompts(
             confirm: { title, text, button in
                 // The action the person started is the default; Cancel answers Escape (Human Interface Guidelines,
                 // "Alerts").
@@ -404,6 +482,25 @@ enum FinderLaunch {
                 alert.addButton(withTitle: "OK")
                 _ = await alert.beginSheetModal(for: window)
             })
+        prompts.choose = { title, text, buttons in
+            let alert = Self.alert(title, text)
+            for button in buttons { alert.addButton(withTitle: button) }
+            alert.addButton(withTitle: "Cancel")
+            let response = await alert.beginSheetModal(for: window)
+            let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            return index >= 0 && index < buttons.count ? index : nil
+        }
+        prompts.binary = {
+            let panel = NSOpenPanel()
+            panel.message = "Choose the llama-server Wisp should run. Wisp approves it by its digest."
+            panel.prompt = "Choose"
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.directoryURL = URL(filePath: "/opt/homebrew/bin")
+            guard await panel.beginSheetModal(for: window) == .OK else { return nil }
+            return panel.url
+        }
+        return prompts
     }
 
     /// An alert with a headline and text, no buttons yet.

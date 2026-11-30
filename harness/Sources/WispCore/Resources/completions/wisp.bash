@@ -322,10 +322,17 @@ _wisp_models_pull() {
 
 _wisp_models_add() {
     repeating_flags=()
-    non_repeating_flags=(--version -h --help)
+    non_repeating_flags=(--list --version -h --help)
     repeating_options=()
-    non_repeating_options=()
+    non_repeating_options=(--name)
     __wisp_offer_flags_options 1
+
+    # Offer option value completions
+    case "${prev}" in
+    '--name')
+        return
+        ;;
+    esac
 
     # Offer positional completions
     case "${positional_number}" in
