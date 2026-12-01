@@ -316,12 +316,7 @@ import Observation
     ///   - query: What the search field holds.
     /// - Returns: The matching models, in their order.
     public static func filter(_ rows: [ModelRow], _ query: String) -> [ModelRow] {
-        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
-        guard !words.isEmpty else { return rows }
-        return rows.filter { row in
-            let text = "\(row.name) \(row.runtime) \(row.detail)".lowercased()
-            return words.allSatisfy { text.contains($0) }
-        }
+        rows.filter { ModelListing.matches("\($0.name) \($0.runtime) \($0.detail)", query: query) }
     }
 
     /// The Updates tab's headline and the line under it, as Software Update puts them.

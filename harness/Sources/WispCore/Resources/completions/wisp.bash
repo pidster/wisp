@@ -261,13 +261,13 @@ _wisp_models() {
     unset 'unparsed_words[0]'
     unparsed_words=("${unparsed_words[@]}")
     case "${subcommand}" in
-    list|enable|disable|check|pull|add|uninstall|forget)
+    list|default|enable|disable|check|pull|add|uninstall|forget|server)
         # Offer subcommand argument completions
         "_wisp_models_${subcommand}"
         ;;
     *)
         # Offer subcommand completions
-        COMPREPLY+=($(compgen -W 'list enable disable check pull add uninstall forget' -- "${cur}"))
+        COMPREPLY+=($(compgen -W 'list default enable disable check pull add uninstall forget server' -- "${cur}"))
         ;;
     esac
 }
@@ -276,8 +276,32 @@ _wisp_models_list() {
     repeating_flags=()
     non_repeating_flags=(--all --no-tools --json --version -h --help)
     repeating_options=()
+    non_repeating_options=(--sort)
+    __wisp_offer_flags_options -1
+
+    # Offer option value completions
+    case "${prev}" in
+    '--sort')
+        __wisp_add_completions -W 'name'$'\n''runtime'$'\n''size'
+        return
+        ;;
+    esac
+}
+
+_wisp_models_default() {
+    repeating_flags=()
+    non_repeating_flags=(--version -h --help)
+    repeating_options=()
     non_repeating_options=()
-    __wisp_offer_flags_options 0
+    __wisp_offer_flags_options 1
+
+    # Offer positional completions
+    case "${positional_number}" in
+    1)
+        __wisp_add_completions -W "$(__wisp_custom_complete ---completion models default -- positional@0 "${COMP_CWORD}" "$(__wisp_cursor_index_in_current_word)")"
+        return
+        ;;
+    esac
 }
 
 _wisp_models_enable() {
@@ -365,6 +389,26 @@ _wisp_models_forget() {
     repeating_options=()
     non_repeating_options=()
     __wisp_offer_flags_options 1
+}
+
+_wisp_models_server() {
+    repeating_flags=()
+    non_repeating_flags=(-y --yes --version -h --help)
+    repeating_options=()
+    non_repeating_options=()
+    __wisp_offer_flags_options 2
+
+    # Offer positional completions
+    case "${positional_number}" in
+    1)
+        __wisp_add_completions -W 'status'$'\n''on'$'\n''off'
+        return
+        ;;
+    2)
+        __wisp_add_completions -f
+        return
+        ;;
+    esac
 }
 
 _wisp_mcp() {
@@ -1085,7 +1129,7 @@ _wisp_completions_install() {
 
 _wisp_install() {
     repeating_flags=()
-    non_repeating_flags=(--force --version -h --help)
+    non_repeating_flags=(--force --status --version -h --help)
     repeating_options=()
     non_repeating_options=()
     __wisp_offer_flags_options 1
@@ -1119,8 +1163,16 @@ _wisp_update() {
     repeating_flags=()
     non_repeating_flags=(--check --releases --notes --version -h --help)
     repeating_options=()
-    non_repeating_options=()
+    non_repeating_options=(--daily-check)
     __wisp_offer_flags_options 0
+
+    # Offer option value completions
+    case "${prev}" in
+    '--daily-check')
+        __wisp_add_completions -W 'on'$'\n''off'
+        return
+        ;;
+    esac
 }
 
 _wisp_help() {

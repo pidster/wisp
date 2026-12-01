@@ -20,7 +20,16 @@ struct UpdateCommand: AsyncParsableCommand {
             + "A Homebrew install is told to run brew upgrade pidster/tap/wisp. updates.check (off by default) checks "
             + "once a day and shows a newer version in wisp doctor and the chat's status line. --releases lists the "
             + "last five releases with their day and notes, as Wisp.app's window does; only the newest is installed. --notes shows this version's own notes, "
-            + "carried in wisp, without asking GitHub.")
+            + "carried in wisp, without asking GitHub. --daily-check on or off sets updates.check, as Wisp.app's "
+            + "\"Check for updates daily\" does.")
+
+    /// On or off, for `--daily-check`.
+    enum Switch: String, CaseIterable, ExpressibleByArgument {
+        /// Turned on.
+        case on
+        /// Turned off.
+        case off
+    }
 
     @Flag(help: "Only say whether a newer release is out; download nothing.")
     var check = false
@@ -31,13 +40,27 @@ struct UpdateCommand: AsyncParsableCommand {
     @Flag(help: "Show this version's release notes, which it carries; asks nothing of GitHub.")
     var notes = false
 
+    @Option(help: "Check for a newer release once a day (on) or not (off): sets updates.check; downloads nothing.")
+    var dailyCheck: Switch?
+
     func validate() throws {
-        if [check, releases, notes].filter({ $0 }).count > 1 {
-            throw ValidationError("--check, --releases, and --notes are three ways to ask; give one")
+        if [check, releases, notes, dailyCheck != nil].filter({ $0 }).count > 1 {
+            throw ValidationError("--check, --releases, --notes, and --daily-check are four ways to ask; give one")
         }
     }
 
     func run() async throws {
+        if let dailyCheck {
+            try ConfigCommand.apply("updates.check") {
+                try ConfigEdit.set("updates.check", to: dailyCheck == .on ? "true" : "false", in: $0)
+            }
+            print(
+                dailyCheck == .on
+                    ? "wisp asks GitHub once a day for a newer release, and wisp doctor and the chat's status line say "
+                        + "when one is out"
+                    : "wisp no longer asks GitHub by itself; wisp update --check asks when you run it")
+            return
+        }
         if notes {
             for line in AppUpdate.notesLines(AppUpdate.shipped) { print(line) }
             return

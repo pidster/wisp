@@ -89,6 +89,25 @@ They also asked that the terminal can do whatever the window does, in a form peo
    `wisp update --check` on its own (ADR 0074, amended 2026-11-17). It now allows `wisp update --releases` and
    `wisp update --notes` on their own too. They only report, as the check does.
 
+## Amendment, 2026-12-01: every capability of the window in the terminal
+
+At the operator's request, the terminal is to do everything the window does, in commands of its own rather than
+`wisp config set` and a setting's name. An audit of the three tabs against the commands found five gaps after
+decision 5, each now filled, sharing its logic with the window where the window had any:
+
+| The window | Was | Now |
+| --- | --- | --- |
+| Install's state (installed where, or what is in the way) | only the Finder's dialog | `wisp install --status` (`AppInstall.statusLines`) |
+| Check for updates daily | `wisp config set updates.check true` | `wisp update --daily-check on\|off` |
+| The Models table's search field and sortable columns | no search; one order | `wisp models list WORDS --sort name\|runtime\|size` (`ModelListing.matches`, the window's search too) |
+| Use as Default | `wisp config set model NAME`, unchecked | `wisp models default [NAME]` (`ModelActions.makeDefault`: usable and turned on, as the window's button requires) |
+| llama.cpp Server: its state, Turn On…, Choose…, Turn Off… | two `wisp config set` commands, no search of Homebrew's `bin`, the state only in `wisp doctor` | `wisp models server [status\|on [PATH]\|off]` (`LlamaCppSwitch`, which the window now calls too) |
+
+The default policy refuses `wisp models default` and `wisp models server` to the model, as it refuses the settings
+they change (`llamacpp.server…`) and the other changes to the person's models; `wisp update --daily-check` and
+`wisp install --status` were refused already by the patterns for `wisp update` and `wisp install`. The window's
+Show in Finder and Activity have no command, since a terminal prints the folder and what each command did itself.
+
 ## Consequences
 
 - The `wisp` executable gains SwiftUI and AppKit code: a view and the wiring of sheets and panels. Its logic stays in
