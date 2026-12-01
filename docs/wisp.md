@@ -774,6 +774,17 @@ compared as numbers (`granite4.1` before `granite4.2`, `9b` before `27b`), not i
 then disabled models no backend lists, and cached models not yet linked, each by name. Chat's `/models` lists in the
 same order.
 
+Words after `list` keep only the models whose name, runtime, or facts (parameters, format, capabilities) hold every
+one of them, ignoring case, as the search field of `Wisp.app`'s Models tab does; `--sort name`, `runtime`, or `size`
+(largest first, unknown sizes last) orders them as its columns do, models the order does not tell apart keeping the
+order above. Both apply to `--json` and to a piped listing too. When nothing matches, it says so, and names the
+runtimes that did not answer.
+
+```
+wisp models list granite              # the models whose name or facts say granite
+wisp models list ollama tools --sort size
+```
+
 | Column | Shows |
 | --- | --- |
 | `MODEL` | The name, as `--model` takes it, `*` before the default (in chat, the model in use) |
@@ -1113,6 +1124,53 @@ again; [`wisp models uninstall`](#wisp-models-uninstall-name---purge-cache---yes
 ```
 $ wisp models forget ollama:qwen3.8:27b
 forgot ollama:qwen3.8:27b: it is no longer listed; nothing on disk or in config.json changed
+```
+
+#### `wisp models default [<name>]`
+
+With no name, prints the default model and whether `config.json` sets it or it is wisp's own. With a name, makes that
+model the default, as `Wisp.app`'s **Use as Default** does: it sets `model` in `config.json`, as
+`wisp config set model` does, but only for a model `wisp models list` lists as usable and turned on; a model turned
+off is refused with the command that turns it on, and one that cannot be used with the reason. The change is a
+`config.change` event with `source` `cli`, used from the next session on. The default policy refuses
+`wisp models default` to the model.
+
+```
+$ wisp models default ollama:granite4.2:8b
+model: (default) → ollama:granite4.2:8b; the default from the next session on
+$ wisp models default
+ollama:granite4.2:8b	set in config.json
+```
+
+#### `wisp models server [status|on [<path>]|off] [--yes]`
+
+Wisp's own llama.cpp server ([ADR 0082](decisions/0082-a-llama-cpp-server-wisp-starts.md)), as the **llama.cpp
+Server** section of `Wisp.app`'s Models tab shows it and turns it on and off
+([ADR 0093](decisions/0093-find-gguf-models-and-start-the-server-from-the-app.md), decision 4).
+
+- `status`, the default, says whether the server is on, the `llama-server` it runs, its Login Item, and, while it is
+  on, how many GGUF models on this Mac are not added yet (`wisp models add --list` lists them).
+- `on` approves a `llama-server` by its SHA-256 and turns the server on, as `wisp config set llamacpp.serverPath` and
+  `wisp config set llamacpp.server wisp` do together: the file named, else the one approved already, else Homebrew's
+  (`/opt/homebrew/bin/llama-server`, then `/usr/local/bin/llama-server`). It names the file and its digest and asks
+  first.
+- `off` sets `llamacpp.server off` after asking; the server stops and its Login Item is removed, and the approval and
+  the models you added stay.
+
+`--yes` skips the question for a script; without a terminal, nothing changes unless it is given. Each edit is a
+`config.change` event, the approval a `llamacpp.server.approve` event, and the Login Item's registration a
+`llamacpp.agent` event, each with `source` `cli`; exit 1 when the Login Item could not follow. The default policy
+refuses `wisp models server` to the model.
+
+```
+$ wisp models server on
+Wisp approves and runs /opt/homebrew/bin/llama-server
+SHA-256 4c1f…
+It serves the models you add, and a Login Item keeps it running; you can turn that off in System Settings or with wisp models server off.
+Turn on wisp's llama.cpp server? [y/N] y
+…
+llamacpp.server: (default) → wisp
+registering wisp's llama.cpp server as …
 ```
 
 ### `wisp config`
@@ -1661,6 +1719,7 @@ Put `Wisp.app`, from the disk image, on your `PATH`, and take it off again
 /Applications/Wisp.app/Contents/MacOS/wisp install    # link wisp and wisp-tui into ~/.local/bin
 wisp install ~/bin                                    # or into a folder you name
 wisp install --force                                  # replace links to another wisp (never a file)
+wisp install --status                                 # only say whether wisp is installed, and where
 wisp uninstall                                        # remove the links, if they point into this app
 ```
 
@@ -1677,6 +1736,17 @@ linked ~/.local/bin/wisp to /Applications/Wisp.app/Contents/MacOS/wisp
 linked ~/.local/bin/wisp-tui to /Applications/Wisp.app/Contents/MacOS/wisp-tui
 ~/.local/bin is not on PATH; add this line to ~/.zshrc, then open a new terminal:
   export PATH="$HOME/.local/bin:$PATH"
+```
+
+`--status` changes nothing: it says what the window's Install tab says, in a terminal's words, with the command that
+acts on it: `installed:` and the folder whose links run this app (Homebrew's `bin` for the cask), or
+`not installed`, with what is in the way, a file wisp did not make or links to another Wisp, and `wisp install` or
+`wisp install --force` to run. When the folder holding the links is not on `PATH`, it prints the line to add.
+
+```
+$ wisp install --status
+installed: ~/.local/bin links wisp and wisp-tui to /Applications/Wisp.app
+remove them with: wisp uninstall
 ```
 
 `uninstall` removes `wisp` and `wisp-tui` from the folder only when they are links into the app it runs from, and
@@ -1711,7 +1781,7 @@ Opening `Wisp.app` from the Finder opens a window instead of starting a conversa
 panes are, and each does what the terminal does:
 
 - **Install** shows the command-line tool's state: `Installed in ~/.local/bin` (or Homebrew's `bin`) with a green
-  check, or `Not installed`. **Install Command-Line Tool** does what `wisp install` does; once installed, **Uninstall…** asks, then does
+  check, or `Not installed`, as `wisp install --status` says. **Install Command-Line Tool** does what `wisp install` does; once installed, **Uninstall…** asks, then does
   what `wisp uninstall` does: it removes the links to this app, and wisp's own llama.cpp server's Login Item when it
   is registered. When the folder's links run another Wisp, **Install Command-Line Tool…** asks, naming it, then does what
   `wisp install --force` does: only links are replaced, never a file, and the other Wisp stays where it is. When
@@ -1720,13 +1790,14 @@ panes are, and each does what the terminal does:
 - **Updates** reads as Software Update: the version, whether it is up to date or a newer release is out, and one
   button, **Check Now** or **Update Now**. A check lists the recent releases with their notes, as
   `wisp update --releases` does; **Update Now** installs the newest, as `wisp update` does, after asking. **Check for
-  updates daily** turns `updates.check` on or off, as `wisp config set updates.check` does. **What's New in Wisp
+  updates daily** turns `updates.check` on or off, as `wisp update --daily-check on|off` does. **What's New in Wisp
   X.Y.Z** shows this version's notes, formatted, with links to its release notes and to all releases on GitHub; the
   notes are built into the app, so showing them asks GitHub nothing. **Check for Updates…** in the Wisp menu opens
-  this tab and checks.
-- **Models** is a table of what `wisp models list` lists, with a search field and sortable columns: model (the
+  this tab and checks, as `wisp update --check` does.
+- **Models** is a table of what `wisp models list` lists, with a search field and sortable columns, as
+  `wisp models list WORDS --sort name|runtime|size` does: model (the
   default marked **Default**), runtime, size, status, and a switch that turns it on or off. Selecting a model shows
-  its detail or why it cannot be used, with **Use as Default** (as `wisp config set model` does) and a menu of its
+  its detail or why it cannot be used, with **Use as Default** (as `wisp models default NAME` does) and a menu of its
   other actions, also in its context menu: **Turn On** or **Turn Off**, **Check Capabilities**, and, for a local
   runtime's model, **Uninstall…**, which asks you to type the name. A model wisp remembers that no runtime serves now
   is greyed and `Not available`, with what brings it back, and offers **Forget…**
@@ -1735,10 +1806,30 @@ panes are, and each does what the terminal does:
   questions `wisp models pull` asks, and **Choose…** links a GGUF file as `wisp models add` does. **llama.cpp Server**
   shows whether wisp's own server is on, the `llama-server` it runs, and its Login Item. **Turn On…** looks for
   `llama-server` in Homebrew's `bin` (or uses the one approved), shows its path and SHA-256, and on **Turn On**
-  approves it and sets `llamacpp.server wisp`, as `wisp config set` does both; **Choose…** picks another binary.
-  **Turn Off…** sets `llamacpp.server off`. While the server is on, **Found on This Mac** lists the models
+  approves it and sets `llamacpp.server wisp`, as `wisp models server on` does; **Choose…** picks another binary.
+  **Turn Off…** sets `llamacpp.server off`, as `wisp models server off` does. While the server is on, **Found on This Mac** lists the models
   `wisp models add --list` finds that are not added yet, each with **Add**
   ([ADR 0093](decisions/0093-find-gguf-models-and-start-the-server-from-the-app.md)).
+
+Everything the window does has a command in a terminal:
+
+| Window | Terminal |
+| --- | --- |
+| Install: the state | `wisp install --status` |
+| Install Command-Line Tool, and the one that replaces another Wisp's links | `wisp install`, `wisp install --force` |
+| Uninstall… | `wisp uninstall` |
+| Updates: Check Now, Check for Updates… | `wisp update --check`, or `wisp update --releases` for the list with notes and links |
+| Update Now | `wisp update` |
+| Check for updates daily | `wisp update --daily-check on`, `off` |
+| What's New in Wisp X.Y.Z, with its links | `wisp update --notes` |
+| Models: the table, its search field and columns | `wisp models list [WORDS] [--sort name\|runtime\|size]` |
+| Use as Default | `wisp models default NAME` |
+| Turn On, Turn Off | `wisp models enable NAME`, `wisp models disable NAME` |
+| Check Capabilities | `wisp models check NAME` |
+| Uninstall…, Forget… | `wisp models uninstall NAME`, `wisp models forget NAME` |
+| Pull…, Choose… (a GGUF file) | `wisp models pull REPOSITORY`, `wisp models add PATH` |
+| llama.cpp Server: its state, Turn On…, Choose…, Turn Off… | `wisp models server`, `wisp models server on [PATH]`, `wisp models server off` |
+| Found on This Mac, Add | `wisp models add --list`, `wisp models add PATH --name NAME` |
 
 The window opens at Install while wisp is not on `PATH`, and otherwise at the tab you last used, or Models the first
 time. It follows Apple's Human Interface Guidelines for a settings window, with the standard menu bar. What each model
@@ -1754,6 +1845,7 @@ wisp update             # download, check, and replace Wisp.app when a newer rel
 wisp update --check     # only say whether one is out
 wisp update --releases  # list the recent releases with their notes
 wisp update --notes     # this version's own notes, carried in wisp; asks GitHub nothing
+wisp update --daily-check on|off  # check once a day, or not (updates.check)
 ```
 
 `--releases` lists the five newest releases, each with its day and a few lines of its notes. It marks the newest and
@@ -1813,6 +1905,8 @@ and `--releases` work from any of them. The default policy refuses `wisp update`
 `wisp update --check`, `--releases`, or `--notes` on its own. An MCP client reads the last check in `wisp://status`'s `update` ([mcp.md](mcp.md)). Each check is an
 `update.check` event and each update an `update.install` event ([logging.md](logging.md)).
 
+`--daily-check on` or `off` sets `updates.check`, as the window's **Check for updates daily** does, recorded as a
+`config.change` event, and says what follows; it downloads nothing and the default policy refuses it to the model.
 With `updates.check` on (off by default), wisp asks at most once a day, when a chat starts, `wisp doctor` runs, or
 `Wisp.app` is opened from the Finder, keeps the answer in `~/.wisp/update.json`, and shows a newer version in the
 doctor's `update` line and the chat's status line (`0.31.1 available`, in plain chat and `wisp-tui`); it never

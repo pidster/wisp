@@ -490,4 +490,53 @@ public enum AppInstall {
                 + "administrator's password, and wisp uninstall removes them.",
             offersInstall: true)
     }
+
+    /// `wisp install --status`: whether the command-line tool is installed, as the Install tab of `Wisp.app`'s window
+    /// says it ([ADR 0091](../../../../docs/decisions/0091-wisp-app-window.md)), in a terminal's words: where the links
+    /// are, or what is in the way, and the command that acts on it.
+    ///
+    /// - Parameters:
+    ///   - source: Where the running `wisp` came from.
+    ///   - folder: The folder `wisp install` links into.
+    ///   - home: The home directory, for shortening paths.
+    ///   - linked: Another folder on `PATH` that links both executables to the app (`linkedElsewhere`), if one does.
+    ///   - existing: What is at a path now.
+    /// - Returns: The lines.
+    public static func statusLines(
+        source: Source, folder: URL, home: URL, linked: URL?, existing: (URL) -> Existing = inspect(_:)
+    ) -> [String] {
+        guard case .app(let app) = source else {
+            return ["not installed: \(source.refusal ?? "this wisp is not running from Wisp.app")"]
+        }
+        let shown = ShellCompletions.tilde(folder.path, home: home)
+        if let linked {
+            return [
+                "installed: \(ShellCompletions.tilde(linked.path, home: home)) links wisp and wisp-tui to \(app.path), as "
+                    + "Homebrew's cask does"
+            ]
+        }
+        let entries = plan(app: app, folder: folder, force: false, existing: existing)
+        if entries.allSatisfy({ $0.action == .unchanged }) {
+            return ["installed: \(shown) links wisp and wisp-tui to \(app.path)", "remove them with: wisp uninstall"]
+        }
+        let blocked = entries.filter { if case .blockedByFile = $0.action { true } else { false } }.map(\.name)
+        if !blocked.isEmpty {
+            return [
+                "not installed: \(blocked.joined(separator: " and ")) in \(shown) \(blocked.count == 1 ? "is" : "are") "
+                    + "not wisp's links, so nothing is replaced",
+                "move \(blocked.count == 1 ? "it" : "them") away, then run: wisp install",
+            ]
+        }
+        let other = entries.lazy.compactMap { entry -> String? in
+            if case .blockedByLink(let destination) = entry.action { return destination }
+            return nil
+        }.first
+        if let other {
+            return [
+                "not installed: \(shown) has links to another Wisp, at \(appPath(of: other))",
+                "point them at this app with: wisp install --force (the other Wisp stays where it is)",
+            ]
+        }
+        return ["not installed in \(shown)", "install with: wisp install"]
+    }
 }

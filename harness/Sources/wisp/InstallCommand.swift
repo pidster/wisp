@@ -13,7 +13,8 @@ struct InstallCommand: ParsableCommand {
             + "needs no administrator's password, and says when the folder is not on PATH and what line to add; "
             + "shell start-up files are never edited. A file already there is never replaced, and a link to another "
             + "wisp only with --force. A Homebrew install puts wisp on PATH itself: the formula is refused, and with no "
-            + "folder named, the cask's links are found and nothing is added.")
+            + "folder named, the cask's links are found and nothing is added. --status changes nothing: it says "
+            + "whether wisp is installed, as the Install tab of Wisp.app's window does, and what would install it.")
 
     @Argument(help: "The folder to link into; ~/.local/bin when omitted.", completion: .directory)
     var folder: String?
@@ -21,10 +22,18 @@ struct InstallCommand: ParsableCommand {
     @Flag(help: "Replace a link to another wisp (never a file).")
     var force = false
 
+    @Flag(help: "Only say whether wisp is installed, and where; change nothing.")
+    var status = false
+
+    func validate() throws {
+        if status && force { throw ValidationError("--status changes nothing, so it takes no --force") }
+    }
+
     func run() throws {
         let environment = ProcessInfo.processInfo.environment
         let home = ShellCompletions.home(environment: environment)
         let target = AppInstall.folder(folder, home: home)
+        if status { return Self.report(folder: target, named: folder != nil, home: home, environment: environment) }
         let report: AppInstall.Report
         do {
             let app = try InstallCommand.app()
@@ -44,6 +53,30 @@ struct InstallCommand: ParsableCommand {
         if !AppInstall.isOnPath(target, path: environment["PATH"]) {
             let shell = ShellCompletions.detect(shellPath: environment["SHELL"])
             for line in AppInstall.pathAdvice(target, shell: shell, home: home) { print(line) }
+        }
+    }
+
+    /// Prints whether wisp is installed (`AppInstall.statusLines`), and the line `PATH` needs when the folder holding
+    /// the links is not on it.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder `wisp install` links into.
+    ///   - named: Whether the person named it, so Homebrew's links elsewhere do not count.
+    ///   - home: The home directory.
+    ///   - environment: The process's environment.
+    static func report(folder: URL, named: Bool, home: URL, environment: [String: String]) {
+        let source = AppInstall.source(of: PackageLayout.current)
+        let linked =
+            named
+            ? nil
+            : source.app.flatMap { AppInstall.linkedElsewhere(app: $0, folder: folder, path: environment["PATH"]) }
+        let lines = AppInstall.statusLines(source: source, folder: folder, home: home, linked: linked)
+        for line in lines { print(line) }
+        if linked == nil, lines.first?.hasPrefix("installed") == true,
+            !AppInstall.isOnPath(folder, path: environment["PATH"])
+        {
+            let shell = ShellCompletions.detect(shellPath: environment["SHELL"])
+            for line in AppInstall.pathAdvice(folder, shell: shell, home: home) { print(line) }
         }
     }
 

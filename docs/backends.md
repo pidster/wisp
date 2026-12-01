@@ -316,6 +316,11 @@ llama-server -m ~/models/Qwen3-8B-Q4_K_M.gguf -c 32768
   wisp config set llamacpp.serverPath /opt/homebrew/bin/llama-server
   ```
 
+  `wisp models server on [PATH]` does that and sets `llamacpp.server wisp` in one step, as `Wisp.app`'s **Turn On…**
+  does: it takes the file named, else the one approved already, else Homebrew's, and shows its path and digest
+  before asking; `wisp models server off` turns the server off, and `wisp models server` says how it stands
+  ([wisp.md](wisp.md#wisp-models-server-statuson-pathoff---yes)).
+
   wisp keeps the path as you gave it (a Homebrew link stays the link), and records the real path it resolves to, the
   file's SHA-256, and when, in `~/Library/Application Support/Wisp/llamacpp/server.json` (`$WISP_HOME/support/…`
   under `WISP_HOME`), a folder and file only you can read; `config.json` holds only the path. The file must be a

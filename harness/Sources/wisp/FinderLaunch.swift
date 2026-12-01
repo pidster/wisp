@@ -307,46 +307,25 @@ enum FinderLaunch {
 
     /// Wisp's own llama.cpp server as the window shows it: the setting, the approved binary, and the Login Item.
     @MainActor private static func serverStatus() -> AppPanel.ServerStatus {
-        guard let config = try? Session.loadConfig(home: Wisp.home) else {
-            return AppPanel.ServerStatus(mode: "off", binary: nil, agent: "")
-        }
-        let mode = config.llamacpp.server
-        let binary = try? LlamaCppServerBinary(home: Wisp.home).check(config.llamacpp.serverPath)
-        return AppPanel.ServerStatus(
-            mode: mode.rawValue, binary: binary?.executable.path,
-            agent: mode == .wisp ? LlamaCppAgent.control(home: Wisp.home).state().text : "")
+        LlamaCppSwitch.status(
+            config: try? Session.loadConfig(home: Wisp.home), home: Wisp.home,
+            control: LlamaCppAgent.control(home: Wisp.home))
     }
 
-    /// Where `llama-server` is looked for when none is approved: Homebrew's `bin` on Apple silicon, then on Intel.
-    static let serverCandidates = ["/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server"]
-
     /// The `llama-server` to approve: the file chosen; else the one approved already, if it still checks; else the
-    /// first found in Homebrew's `bin`; nil when none is.
+    /// first found in Homebrew's `bin`; nil when none is (`LlamaCppSwitch.binary`).
     ///
     /// - Parameter chosen: The file the person chose, or nil.
     /// - Returns: The binary, with its digest.
     /// - Throws: `LlamaCppServerBinary.Failure` for a chosen file that is not an executable.
     @MainActor private static func serverBinary(_ chosen: URL?) throws -> AppPanel.ServerBinary? {
-        if let chosen {
-            let inspected = try LlamaCppServerBinary.inspect(chosen.path)
-            return AppPanel.ServerBinary(path: inspected.path, sha256: inspected.sha256)
-        }
-        let config = try? Session.loadConfig(home: Wisp.home)
-        if let approved = try? LlamaCppServerBinary(home: Wisp.home).check(config?.llamacpp.serverPath) {
-            return AppPanel.ServerBinary(
-                path: config?.llamacpp.serverPath ?? approved.executable.path, sha256: approved.sha256)
-        }
-        for path in serverCandidates {
-            if let inspected = try? LlamaCppServerBinary.inspect(path) {
-                return AppPanel.ServerBinary(path: inspected.path, sha256: inspected.sha256)
-            }
-        }
-        return nil
+        try LlamaCppSwitch.binary(
+            chosen: chosen?.path, configured: (try? Session.loadConfig(home: Wisp.home))?.llamacpp.serverPath,
+            home: Wisp.home, workingDirectory: FileManager.default.homeDirectoryForCurrentUser)
     }
 
-    /// Approves `binary` and turns wisp's own server on, or with nil turns it off, as `wisp config set
-    /// llamacpp.serverPath` and `wisp config set llamacpp.server` do: each change audited with the source `finder`,
-    /// and the Login Item registered or unregistered (ADR 0082, ADR 0093).
+    /// Approves `binary` and turns wisp's own server on, or with nil turns it off, as `wisp models server on` and
+    /// `off` do (`LlamaCppSwitch.set`), recorded with the source `finder`.
     ///
     /// - Parameters:
     ///   - binary: The binary to approve, or nil to turn the server off.
@@ -354,23 +333,10 @@ enum FinderLaunch {
     /// - Returns: The lines to show.
     /// - Throws: The approval's or the edit's failure.
     @MainActor private static func setServer(_ binary: AppPanel.ServerBinary?, session: Session) throws -> [String] {
-        var lines: [String] = []
-        let url = Wisp.home.configFile
-        if let binary {
-            let change = try LlamaCppServerBinary(home: Wisp.home).change(
-                binary.path, configFile: url, workingDirectory: FileManager.default.homeDirectoryForCurrentUser,
-                audit: session.audit, source: "finder")
-            lines += change.lines
-        }
-        let mode: LlamaCppServer = binary == nil ? .off : .wisp
-        let outcome = try ConfigEdit.set("llamacpp.server", to: mode.rawValue, in: try ConfigEdit.existing(at: url))
-        try ConfigEdit.write(outcome, to: url)
-        session.audit.record(.configChange, details: AuditEvent.Details.configChange(outcome, source: "finder"))
-        lines.append("llamacpp.server: \(outcome.old.map(ChatLoop.shown) ?? "(default)") → \(mode.rawValue)")
-        _ = LlamaCppAgent.follow(
-            .server, server: mode, control: LlamaCppAgent.control(home: Wisp.home), audit: session.audit,
-            source: "finder", say: { lines.append($0) })
-        return lines
+        try LlamaCppSwitch.set(
+            binary, home: Wisp.home, workingDirectory: FileManager.default.homeDirectoryForCurrentUser,
+            control: LlamaCppAgent.control(home: Wisp.home), audit: session.audit, source: "finder"
+        ).lines
     }
 
     /// Replaces the app with `release`, as `wisp update` does, and says what came of it.
