@@ -26,6 +26,12 @@ Added:
   whose file is not named `.gguf`, such as an Ollama model, by its blob. `Wisp.app`'s Models tab lists them under
   **Found on This Mac** with **Add**, and turns the server on: **Turn On…** finds `llama-server` in Homebrew's
   `bin`, names it with its digest, and approves it on your word (ADR 0093).
+- Everything `Wisp.app`'s window does can be done in a terminal (ADR 0091, amended 2026-12-01):
+  `wisp install --status` says whether wisp is installed and where; `wisp update --daily-check on|off` sets the daily
+  check; `wisp models list WORDS --sort name|runtime|size` searches and orders the models as the Models table does;
+  `wisp models default NAME` makes a usable model the default; and `wisp models server`, `server on [PATH]`, and
+  `server off` show wisp's own llama.cpp server and turn it on, finding `llama-server` in Homebrew's `bin` and
+  approving it by its digest, or off. The default policy refuses the changes to the model.
 - `wisp models forget NAME`, and `/models forget NAME` in chat, stop wisp listing a model it remembers that no
   runtime serves now; nothing on disk changes, and a served model is refused (ADR 0092). The default policy refuses it to the model.
 - `wisp update --releases` lists the recent releases in a terminal, with their days, a few lines of notes, and the

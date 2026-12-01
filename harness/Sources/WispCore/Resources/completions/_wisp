@@ -54,7 +54,7 @@ _wisp() {
             'respond:Generate a response to a prompt, calling tools as needed.'
             'chat:Start an interactive chat session.'
             'tools:List the tools available to the model.'
-            'models:List, enable, or disable the models usable with --model and config.json, fetch an MLX model, or remove one.'
+            'models:List, search, enable, or disable the models usable with --model and config.json, choose the default, fetch or add one, remove one, or turn wisp'\''s llama.cpp server on or off.'
             'mcp:Serve wisp'\''s tools to an MCP client over stdio.'
             'logs:Show the audit log.'
             'config:Show or change the configuration.'
@@ -158,6 +158,7 @@ _wisp_models() {
     command)
         local -ar subcommands=(
             'list:List the models usable with --model and config.json.'
+            'default:Show the default model, or make a model the default, as Wisp.app'\''s Use as Default does.'
             'enable:Enable models: offered by /model again; a cached MLX model is linked, with no download.'
             'disable:Disable models: hidden from /model and refused everywhere; not the default model.'
             'check:Check what MLX and llama.cpp models can do, on the models themselves, and record it in config.json.'
@@ -165,12 +166,13 @@ _wisp_models() {
             'add:Add a GGUF file for wisp'\''s own llama.cpp server (llamacpp.server wisp), by linking it.'
             'uninstall:Remove a model and its settings, after you type its name.'
             'forget:Forget a model wisp remembers that no runtime serves now, so it is no longer listed.'
+            'server:Show wisp'\''s own llama.cpp server, or turn it on or off, as Wisp.app'\''s Models tab does.'
         )
         _describe -V subcommand subcommands && ret=0
         ;;
     arg)
         case "${words[1]}" in
-        list|enable|disable|check|pull|add|uninstall|forget)
+        list|default|enable|disable|check|pull|add|uninstall|forget|server)
             "_wisp_models_${words[1]}" && ret=0
             ;;
         esac
@@ -182,10 +184,25 @@ _wisp_models() {
 
 _wisp_models_list() {
     local -i ret=1
+    local -ar ___sort=('name' 'runtime' 'size')
     local -ar arg_specs=(
+        '*:search:'
+        '--sort[Order the models by name, runtime, or size (largest first); as listed when omitted.]:sort:{__wisp_complete "${___sort[@]}"}'
         '--all[Also list the models that cannot be used, with the reason.]'
         '--no-tools[List the models usable for a conversation with no tools.]'
         '--json[Print the listing as JSON, a field per column.]'
+        '--version[Show the version.]'
+        '(-h --help)'{-h,--help}'[Show help information.]'
+    )
+    _arguments -w -s -S : "${arg_specs[@]}" && ret=0
+
+    return "${ret}"
+}
+
+_wisp_models_default() {
+    local -i ret=1
+    local -ar arg_specs=(
+        ':model:{__wisp_custom_complete ---completion models default -- positional@0 "${current_word_index}" "$(__wisp_cursor_index_in_current_word)"}'
         '--version[Show the version.]'
         '(-h --help)'{-h,--help}'[Show help information.]'
     )
@@ -275,6 +292,21 @@ _wisp_models_forget() {
     local -i ret=1
     local -ar arg_specs=(
         ':name:'
+        '--version[Show the version.]'
+        '(-h --help)'{-h,--help}'[Show help information.]'
+    )
+    _arguments -w -s -S : "${arg_specs[@]}" && ret=0
+
+    return "${ret}"
+}
+
+_wisp_models_server() {
+    local -i ret=1
+    local -ar _verb=('status' 'on' 'off')
+    local -ar arg_specs=(
+        ':verb:{__wisp_complete "${_verb[@]}"}'
+        ':path:_files'
+        '(-y --yes)'{-y,--yes}'[Turn it on or off without asking.]'
         '--version[Show the version.]'
         '(-h --help)'{-h,--help}'[Show help information.]'
     )
@@ -998,6 +1030,7 @@ _wisp_install() {
     local -ar arg_specs=(
         ':folder:_files -/'
         '--force[Replace a link to another wisp (never a file).]'
+        '--status[Only say whether wisp is installed, and where; change nothing.]'
         '--version[Show the version.]'
         '(-h --help)'{-h,--help}'[Show help information.]'
     )
@@ -1020,10 +1053,12 @@ _wisp_uninstall() {
 
 _wisp_update() {
     local -i ret=1
+    local -ar ___daily_check=('on' 'off')
     local -ar arg_specs=(
         '--check[Only say whether a newer release is out; download nothing.]'
         '--releases[List the recent releases with their notes; download nothing.]'
         '--notes[Show this version'\''s release notes, which it carries; asks nothing of GitHub.]'
+        '--daily-check[Check for a newer release once a day (on) or not (off)\: sets updates.check; downloads nothing.]:daily-check:{__wisp_complete "${___daily_check[@]}"}'
         '--version[Show the version.]'
         '(-h --help)'{-h,--help}'[Show help information.]'
     )

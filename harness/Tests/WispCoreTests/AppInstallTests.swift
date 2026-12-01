@@ -190,6 +190,43 @@ import Testing
             otherApp.text.hasPrefix("~/.local/bin has links to another Wisp, at /Users/someone/Downloads/Wisp.app."))
         #expect(fresh.replaces == nil && fresh.blockedIn == nil && installed.replaces == nil)
     }
+
+    /// `wisp install --status` says what the Install tab says, in a terminal's words, with the command that acts.
+    @Test func theStatusSaysWhatTheInstallTabSays() {
+        let home = URL(filePath: "/Users/someone", directoryHint: .isDirectory)
+        let app = URL(filePath: "/Applications/Wisp.app")
+        let folder = URL(filePath: "/Users/someone/.local/bin")
+        func status(_ found: AppInstall.Existing, linked: URL? = nil) -> [String] {
+            AppInstall.statusLines(source: .app(app), folder: folder, home: home, linked: linked) { link in
+                if case .link = found { return .link(app.path + "/Contents/MacOS/" + link.lastPathComponent) }
+                return found
+            }
+        }
+        #expect(status(.nothing) == ["not installed in ~/.local/bin", "install with: wisp install"])
+        #expect(
+            status(.link("")) == [
+                "installed: ~/.local/bin links wisp and wisp-tui to /Applications/Wisp.app",
+                "remove them with: wisp uninstall",
+            ])
+        #expect(
+            status(.file).first
+                == "not installed: wisp and wisp-tui in ~/.local/bin are not wisp's links, so nothing is replaced")
+        #expect(status(.file).last == "move them away, then run: wisp install")
+        let other = AppInstall.statusLines(source: .app(app), folder: folder, home: home, linked: nil) { link in
+            .link("/Users/someone/Downloads/Wisp.app/Contents/MacOS/" + link.lastPathComponent)
+        }
+        #expect(
+            other.first == "not installed: ~/.local/bin has links to another Wisp, at /Users/someone/Downloads/Wisp.app"
+        )
+        #expect(other.last?.hasPrefix("point them at this app with: wisp install --force") == true)
+        let brew = status(.nothing, linked: URL(filePath: "/opt/homebrew/bin"))
+        #expect(
+            brew == [
+                "installed: /opt/homebrew/bin links wisp and wisp-tui to /Applications/Wisp.app, as Homebrew's cask does"
+            ])
+        let disk = AppInstall.statusLines(source: .diskImage(app), folder: folder, home: home, linked: nil)
+        #expect(disk.count == 1 && disk[0].hasPrefix("not installed: ") && disk[0].contains("Applications"))
+    }
 }
 
 /// Putting wisp on `PATH` is the person's (ADR 0073); the model may still install its shell completions.

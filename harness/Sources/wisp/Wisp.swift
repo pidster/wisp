@@ -1111,10 +1111,11 @@ struct ConfigCommand: ParsableCommand {
 struct Models: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract:
-            "List, enable, or disable the models usable with --model and config.json, fetch an MLX model, or remove "
-            + "one.",
+            "List, search, enable, or disable the models usable with --model and config.json, choose the default, "
+            + "fetch or add one, remove one, or turn wisp's llama.cpp server on or off.",
         subcommands: [
-            List.self, Enable.self, Disable.self, Check.self, Pull.self, Add.self, Uninstall.self, Forget.self,
+            List.self, Default.self, Enable.self, Disable.self, Check.self, Pull.self, Add.self, Uninstall.self,
+            Forget.self, Server.self,
         ],
         defaultSubcommand: List.self)
 
@@ -1231,7 +1232,15 @@ struct Models: AsyncParsableCommand {
                 "A model is listed when it resolves and declares tool calling (or, with --no-tools, when it can "
                 + "hold a conversation at all), and so is every disabled model and every complete mlx-community "
                 + "model in the Hugging Face cache that enabling would link. --all adds the rest with the reason "
-                + "each is excluded.")
+                + "each is excluded. Words after list keep only the models whose name, runtime, or facts hold "
+                + "every one of them, ignoring case, as the search field of Wisp.app's Models tab does; --sort "
+                + "orders them by name, runtime, or size (largest first), as its columns do.")
+
+        @Argument(help: "Words to search for, such as: granite ollama")
+        var search: [String] = []
+
+        @Option(help: "Order the models by name, runtime, or size (largest first); as listed when omitted.")
+        var sort: ModelListing.Order?
 
         @Flag(name: .long, help: "Also list the models that cannot be used, with the reason.")
         var all = false
@@ -1248,19 +1257,200 @@ struct Models: AsyncParsableCommand {
                 noTools
                 ? []
                 : ToolRegistry(runner: config.runner, disabled: config.disabledTools, custom: config.customTools).all
+            let query = search.joined(separator: " ")
+            let listing = await ModelListing.entries(
+                config: config, home: Wisp.home, tools: tools, registry: ModelRegistry.Store(home: Wisp.home)
+            ).arranged(matching: query, order: sort)
             if json {
-                let listing = await ModelListing.entries(
-                    config: config, home: Wisp.home, tools: tools, registry: ModelRegistry.Store(home: Wisp.home))
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
                 let document = ModelTable.json(listing, current: config.model, all: all)
                 print(String(decoding: try encoder.encode(document), as: UTF8.self))
                 return
             }
-            let lines = await ModelListing.lines(
-                config: config, home: Wisp.home, current: config.model, tools: tools, all: all,
-                width: TerminalTable.detectWidth(), registry: ModelRegistry.Store(home: Wisp.home))
+            if !query.isEmpty, listing.shown(all: all).isEmpty {
+                let wider =
+                    all ? "" : "; wisp models list --all \(search.joined(separator: " ")) includes unusable ones"
+                print("no model matches '\(query)'\(wider)")
+                for note in listing.unreachable { print("  (\(note))") }
+                return
+            }
+            let lines =
+                if let width = TerminalTable.detectWidth() {
+                    ModelTable.terminal(listing, current: config.model, all: all, width: width)
+                } else {
+                    ModelTable.tabSeparated(listing, current: config.model, all: all)
+                }
             for line in lines { print(line) }
+        }
+    }
+
+    /// Shows or sets the default model, as `Wisp.app`'s Use as Default does (ADR 0091): only a model that is turned on
+    /// and usable.
+    struct Default: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show the default model, or make a model the default, as Wisp.app's Use as Default does.",
+            discussion:
+                "With no model, prints the default and where it comes from. With one, sets model in config.json, "
+                + "as wisp config set model does, but only for a model wisp models lists as usable and turned on; "
+                + "the change is audited and used from the next session on.")
+
+        @Argument(
+            help: "The model, as wisp models lists it, such as ollama:granite4.2:8b.",
+            completion: DynamicCompletions.models)
+        var model: String?
+
+        func run() async throws {
+            guard let model else {
+                let config = try Wisp.usage { try Session.loadConfig(home: Wisp.home) }
+                let data = try? Data(contentsOf: Wisp.home.configFile)
+                let set = ((try? ConfigEdit.current("model", in: data)) ?? nil) != nil
+                print("\(config.model)\t\(set ? "set in config.json" : "the default")")
+                return
+            }
+            let session = try Wisp.begin(.init(entryPoint: .models))
+            defer { session.end() }
+            let tools = ToolRegistry(
+                runner: session.config.runner, disabled: session.config.disabledTools,
+                custom: session.config.customTools
+            ).all
+            do {
+                print(try await ModelActions(session: session, face: .cli).makeDefault(model, tools: tools))
+            } catch let failure as ModelSelection.Failure {
+                throw ValidationError("\(failure)")
+            } catch {
+                FileHandle.standardError.write(Data("Error: \(error)\n".utf8))
+                throw ExitCode.failure
+            }
+        }
+    }
+
+    /// Wisp's own llama.cpp server, as `Wisp.app`'s Models tab shows it and turns it on and off (ADR 0093,
+    /// decision 4).
+    struct Server: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show wisp's own llama.cpp server, or turn it on or off, as Wisp.app's Models tab does.",
+            discussion:
+                "status (the default) says whether the server is on, the llama-server it runs, its Login Item, and how "
+                + "many GGUF models on this Mac are not added yet. on approves a llama-server by its SHA-256 and turns "
+                + "the server on, as wisp config set llamacpp.serverPath and wisp config set llamacpp.server wisp do: "
+                + "the one named, else the one approved already, else Homebrew's (brew install llama.cpp). It names "
+                + "the file and its digest and asks first; --yes skips that for a script, and without a terminal "
+                + "nothing changes unless --yes is given. off turns it off, as wisp config set llamacpp.server off "
+                + "does, after asking; the approval and the models you added stay.")
+
+        /// What to do.
+        enum Verb: String, CaseIterable, ExpressibleByArgument {
+            /// Say how the server stands.
+            case status
+            /// Approve a llama-server and turn the server on.
+            case on
+            /// Turn the server off.
+            case off
+        }
+
+        @Argument(help: "status, on, or off.")
+        var verb: Verb = .status
+
+        @Argument(
+            help: "With on: the llama-server to approve; the approved one, else Homebrew's, when omitted.",
+            completion: .file())
+        var path: String?
+
+        @Flag(name: [.short, .long], help: "Turn it on or off without asking.")
+        var yes = false
+
+        func validate() throws {
+            if path != nil, verb != .on { throw ValidationError("only on takes a llama-server's path") }
+        }
+
+        func run() async throws {
+            let environment = ProcessInfo.processInfo.environment
+            let control = LlamaCppAgent.control(home: Wisp.home)
+            let config = try Wisp.usage { try Session.loadConfig(home: Wisp.home) }
+            let status = LlamaCppSwitch.status(config: config, home: Wisp.home, control: control)
+            switch verb {
+            case .status:
+                let notAdded =
+                    status.isOn
+                    ? GGUFDiscovery.find(
+                        in: GGUFDiscovery.Places.standard(
+                            environment: environment, home: ShellCompletions.home(environment: environment)),
+                        linked: LlamaCppModels(home: Wisp.home).linked()
+                    ).filter { $0.state == .new }.count : 0
+                for line in LlamaCppSwitch.lines(status, notAdded: notAdded) { print(line) }
+                return
+            case .off:
+                guard status.mode != LlamaCppServer.off.rawValue else {
+                    print("wisp's llama.cpp server is off already")
+                    return
+                }
+                guard try ask(LlamaCppSwitch.offQuestion, "Turn it off?") else { return }
+                try apply(nil, control: control)
+            case .on:
+                let binary: AppPanel.ServerBinary?
+                do {
+                    binary = try LlamaCppSwitch.binary(
+                        chosen: path, configured: config.llamacpp.serverPath, home: Wisp.home,
+                        workingDirectory: URL(filePath: FileManager.default.currentDirectoryPath))
+                } catch {
+                    throw ValidationError("\(error)")
+                }
+                guard let binary else {
+                    let looked = LlamaCppSwitch.candidates.joined(separator: ", ")
+                    throw ValidationError(
+                        "no llama-server is approved or in Homebrew's bin (\(looked)); install it with brew install "
+                            + "llama.cpp, or name one: wisp models server on PATH")
+                }
+                let question = LlamaCppSwitch.onQuestion(binary).joined(separator: "\n")
+                guard try ask(question, "Turn on wisp's llama.cpp server?") else { return }
+                try apply(binary, control: control)
+            }
+        }
+
+        /// Says what will happen, then asks unless `--yes`.
+        ///
+        /// - Parameters:
+        ///   - text: What will happen.
+        ///   - question: The question.
+        /// - Returns: True to go ahead.
+        /// - Throws: A usage error without a terminal and without `--yes`.
+        private func ask(_ text: String, _ question: String) throws -> Bool {
+            print(text)
+            if yes { return true }
+            guard isatty(STDIN_FILENO) != 0 else {
+                throw ValidationError("nothing changed: without a terminal to ask, pass --yes")
+            }
+            print("\(question) [y/N] ", terminator: "")
+            fflush(stdout)
+            guard Pull.answeredYes() else {
+                print("nothing changed")
+                return false
+            }
+            return true
+        }
+
+        /// Makes the change through a session that records it, and prints what it did.
+        ///
+        /// - Parameters:
+        ///   - binary: The binary to approve, or nil to turn the server off.
+        ///   - control: The Login Item's control.
+        /// - Throws: `ExitCode.failure` when the change or the Login Item failed, which was said.
+        private func apply(_ binary: AppPanel.ServerBinary?, control: any LlamaCppAgentControl) throws {
+            let session = try Wisp.begin(.init(entryPoint: .config))
+            defer { session.end() }
+            do {
+                let result = try LlamaCppSwitch.set(
+                    binary, home: Wisp.home, workingDirectory: URL(filePath: FileManager.default.currentDirectoryPath),
+                    control: control, audit: session.audit, source: "cli")
+                for line in result.lines { print(line) }
+                guard result.followed else { throw ExitCode.failure }
+            } catch let exit as ExitCode {
+                throw exit
+            } catch {
+                FileHandle.standardError.write(Data("Error: \(error)\n".utf8))
+                throw ExitCode.failure
+            }
         }
     }
 
@@ -1626,6 +1816,7 @@ struct Redact: AsyncParsableCommand {
 extension Watcher.NotifyPolicy: ExpressibleByArgument {}
 extension RiskClassifierChoice: ExpressibleByArgument {}
 extension ChangeDraft.Kind: ExpressibleByArgument {}
+extension ModelListing.Order: ExpressibleByArgument {}
 
 /// Drafts a commit message, PR description, or changelog line from the staged diff or a piped one.
 struct Draft: AsyncParsableCommand {
