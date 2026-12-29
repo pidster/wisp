@@ -68,6 +68,18 @@ public enum LlamaCppSwitch {
         ]
     }
 
+    /// Whether turning the server off has nothing left to do: `llamacpp.server` is `off` and no Login Item is left to
+    /// unregister. A Login Item that failed to unregister after the setting was written is still there, so `off` tries
+    /// it again rather than saying the server is off.
+    ///
+    /// - Parameters:
+    ///   - status: The server's status.
+    ///   - agent: The Login Item's state now.
+    /// - Returns: True when it is off and nothing is registered.
+    public static func isOff(_ status: AppPanel.ServerStatus, agent: LlamaCppAgent.State) -> Bool {
+        status.mode == LlamaCppServer.off.rawValue && !agent.isPresent
+    }
+
     /// What turning the server off says first.
     public static let offQuestion =
         "The server stops and its Login Item is removed. The models you added stay linked for when you turn it on again."

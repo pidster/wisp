@@ -105,6 +105,26 @@ import WispTestSupport
         #expect(!LlamaCppSwitch.status(config: after, home: home, control: agent).isOn)
     }
 
+    @Test func aLoginItemThatFailedToUnregisterIsTriedAgainByOff() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = try home()
+        let failing = FakeAgent(state: .registered, failure: .loginItem("Operation not permitted"))
+        // The setting is written before the Login Item follows, so a failed unregister leaves the setting off.
+        let first = try LlamaCppSwitch.set(
+            nil, home: home, workingDirectory: root, control: failing, audit: nil, source: "cli")
+        #expect(!first.followed && failing.calls == ["unregister"])
+        let status = LlamaCppSwitch.status(config: try Session.loadConfig(home: home), home: home, control: failing)
+        #expect(status.mode == "off")
+        // Off is not done while the Login Item is still registered, so a second off tries again.
+        #expect(!LlamaCppSwitch.isOff(status, agent: failing.state()))
+        let agent = FakeAgent(state: .registered)
+        let again = try LlamaCppSwitch.set(
+            nil, home: home, workingDirectory: root, control: agent, audit: nil, source: "cli")
+        #expect(again.followed && agent.calls == ["unregister"])
+        #expect(LlamaCppSwitch.isOff(status, agent: agent.state()))
+        #expect(!LlamaCppSwitch.isOff(.init(mode: "wisp", binary: nil, agent: ""), agent: .notRegistered))
+    }
+
     @Test func statusSaysWhereTheServerStandsAndWhatToRunNext() {
         let on = AppPanel.ServerStatus(mode: "wisp", binary: "/opt/homebrew/bin/llama-server", agent: "registered")
         #expect(
