@@ -250,3 +250,29 @@ lines; no tool of the model reaches them. In `wisp-tui` the same commands answer
 its dialog. Built as `ChatPending`; tested without the model: a request noted once, nothing when nothing waits, an
 answer through the slash command taken by a stand-in server, a fact kept and dropped, one answered elsewhere and one
 withdrawn each reported once, and a tampered, stale, unknown, or other-kind request refused.
+
+## Amendment, 2026-12-29: a cancelled dialog is not an answer
+
+Elicitation has three results: accept, decline, and cancel, the last for a dialog dismissed with no explicit choice.
+The approver took cancel for a refusal, and the first answer wins, so it closed the request to every other face.
+
+Claude Code over Remote Control has nobody to show the dialog to and cancels it at once. The audit log of the
+operator's Mac holds nine such requests between 2026-12-01 and 2026-12-29 (`git add`, `git worktree add`, `git branch
+-avv`, and others), each settled `via` `elicitation` as `no` 4 to 21 ms after it was filed, with no banner posted.
+`wisp approvals approve` never had a request to answer, and three pieces of work stalled on it.
+
+- **Cancel ends the dialog's leg, not the race.** It is handled as a dialog that could not be sent: the request stays
+  filed, the banner is posted at once, since nothing else now shows the request, and the first answer from
+  `wisp approvals`, `wisp-tui`, or chat decides. The model's question already treated Cancel so
+  ([ADR 0062](0062-the-inquiry-verb.md)).
+- **Decline is unchanged:** it is the person's explicit no, and refuses at once.
+- **Nothing is approved by it.** Silence is still a denial at `approval.timeoutSeconds`, and the calling agent still
+  cannot answer.
+- **With `approval.outOfBand` off** nothing else asks, so Cancel refuses, with the reason `the client's dialog was
+  cancelled without an answer` in place of `cancelled by the user`, which claimed a choice nobody made.
+
+The cost: a person who dismisses the dialog meaning no now leaves the call waiting until they decline it elsewhere or
+it times out. Declining in the dialog avoids that.
+
+Tested without the model: the approver's leg for Decline and for Cancel, Cancel with the dialog alone, and over the
+wire a client that cancels at once, with the command line then approving and denying.

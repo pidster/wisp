@@ -51,13 +51,32 @@ import WispCore
     @Test(arguments: [
         (CreateElicitation.Result.Action.accept, ApprovalDecision.approved(.once)),
         (CreateElicitation.Result.Action.decline, ApprovalDecision.denied("declined by the user")),
-        (CreateElicitation.Result.Action.cancel, ApprovalDecision.denied("cancelled by the user")),
+        (
+            CreateElicitation.Result.Action.cancel,
+            ApprovalDecision.denied("the client's dialog was cancelled without an answer")
+        ),
     ])
     func mapsTheClientsAnswer(action: CreateElicitation.Result.Action, expected: ApprovalDecision) async throws {
         let pair = try await connectedPair { CreateElicitation.Result(action: action, content: nil) }
         #expect(pair.flags.elicitation.withLock { $0 })
         let approver = ElicitationApprover(server: pair.server, client: pair.flags, timeout: .seconds(5))
         #expect(await approver.decide(request) == expected)
+        await pair.client.disconnect()
+        await pair.server.stop()
+    }
+
+    /// Decline is the person's no; Cancel is nobody's, so beside another way of asking it is a way that failed.
+    @Test(arguments: [
+        (CreateElicitation.Result.Action.decline, OutOfBandApprover.Leg.answered(.denied("declined by the user"))),
+        (.cancel, .failed("the client's dialog was cancelled without an answer")),
+    ])
+    func aCancelledDialogIsAFailedWayNotAnAnswer(
+        action: CreateElicitation.Result.Action, expected: OutOfBandApprover.Leg
+    ) async throws {
+        let pair = try await connectedPair { CreateElicitation.Result(action: action, content: nil) }
+        let approver = ElicitationApprover(server: pair.server, client: pair.flags, timeout: .seconds(5))
+        let ask = try #require(approver.ask)
+        #expect(await ask(request) == expected)
         await pair.client.disconnect()
         await pair.server.stop()
     }

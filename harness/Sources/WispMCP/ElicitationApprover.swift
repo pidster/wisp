@@ -155,8 +155,8 @@ struct ElicitationApprover: Approver {
     }
 
     /// The dialog as one way of asking among others (ADR 0046), or nil when the client has none. A dialog that
-    /// cannot be sent is a failure, not a refusal, so another way can still answer; cancelling the task that
-    /// awaits it withdraws the dialog with `notifications/cancelled`.
+    /// cannot be sent, or that the client cancels, is a failure, not a refusal, so another way can still answer;
+    /// cancelling the task that awaits it withdraws the dialog with `notifications/cancelled`.
     var ask: OutOfBandApprover.Ask? {
         guard client.elicitation.withLock({ $0 }) else { return nil }
         let approver = self
@@ -179,14 +179,18 @@ struct ElicitationApprover: Approver {
         }
     }
 
-    /// Why a dialog could not be asked.
-    struct Failure: Error, CustomStringConvertible {
+    /// Why a dialog brought no answer.
+    struct Failure: Error, CustomStringConvertible, Equatable {
         /// What went wrong.
         let description: String
+
+        /// The client cancelled the dialog: dismissed, or never shown, as when Claude Code runs over Remote Control
+        /// and cancels it at once. Nobody chose, so it is not the person's no.
+        static let cancelled = Failure(description: "the client's dialog was cancelled without an answer")
     }
 
     /// Sends an elicitation with the command and reasons. Accept runs it with the chosen scope
-    /// (once by default); Decline, Cancel, or silence refuses.
+    /// (once by default); Decline, Cancel, or silence refuses, since here nothing else asks.
     func decide(_ request: ApprovalRequest) async -> ApprovalDecision {
         guard client.elicitation.withLock({ $0 }) else {
             if request.outsideSandbox {
@@ -202,6 +206,7 @@ struct ElicitationApprover: Approver {
         }
         switch await elicit(request, key: UUID().uuidString) {
         case .success(let decision): return decision
+        case .failure(.cancelled): return .denied(Failure.cancelled.description)
         case .failure(let failure): return .denied("approval request failed: \(failure)")
         }
     }
@@ -265,7 +270,7 @@ struct ElicitationApprover: Approver {
             switch result.action {
             case .accept: return .success(.approved(Self.scope(from: result.content?["scope"])))
             case .decline: return .success(.denied("declined by the user"))
-            case .cancel: return .success(.denied("cancelled by the user"))
+            case .cancel: return .failure(.cancelled)
             }
         } catch Timeout.Failure.elapsed(let waited) {
             Diagnostics.mcp.info("approval unanswered: \(waited)")

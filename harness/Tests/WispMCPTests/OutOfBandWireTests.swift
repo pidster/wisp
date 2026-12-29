@@ -151,6 +151,38 @@ final class CancelledIDs: Sendable {
         await pair.server.stop()
     }
 
+    /// A client that cancels the dialog at once, as Claude Code does over Remote Control with nobody to show it to,
+    /// has not answered: the request still waits, the person is told at once, and the command line's answer stands.
+    @Test(arguments: ["once", "no"])
+    func aDialogTheClientCancelsLeavesTheRequestToTheCommandLine(decision: String) async throws {
+        let (dir, steps) = try workspace()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let asked = CancelledIDs()
+        let pair = try await connected(
+            steps: steps,
+            elicitation: {
+                asked.ids.withLock { $0.append(.number(1)) }
+                return CreateElicitation.Result(action: .cancel, content: nil)
+            })
+        let answering = Task {
+            // Only once the cancelled dialog has raised the banner, so the answer comes after the cancel.
+            try await eventually("the banner") { pair.sink.events.contains { $0.kind == .notification } }
+            let request = try #require(pair.channel.waiting().first)
+            _ = try pair.channel.answer(request.id, decision: decision, via: "cli")
+        }
+        let result = try await call(pair.client, "respond", ["prompt": .string("go"), "thread_id": .string("rc")])
+        try await answering.value
+        #expect(asked.ids.withLock { $0.count } == 1)
+        let ran = FileManager.default.fileExists(atPath: dir.appending(path: "marker.txt").path)
+        #expect(ran == (decision == "once"), "\(result.content)")
+        let settled = pair.sink.events.last { $0.kind == .approvalSettled }
+        #expect(settled?.details["via"] == "cli" && settled?.details["decision"] == .string(decision))
+        #expect(settled?.details["banner"] == "posted")
+        #expect(pair.channel.waiting().isEmpty)
+        await pair.client.disconnect()
+        await pair.server.stop()
+    }
+
     @Test func withElicitationTheDialogCanAnswerFirstAndTheRequestIsWithdrawn() async throws {
         let (dir, steps) = try workspace()
         defer { try? FileManager.default.removeItem(at: dir) }
