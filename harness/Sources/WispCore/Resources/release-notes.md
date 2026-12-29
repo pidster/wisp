@@ -44,6 +44,11 @@ Changed:
 
 Fixed:
 
+- Under `wisp mcp`, an approval dialog the client cancels no longer counts as your refusal. Claude Code cancels it
+  within milliseconds when it runs over Remote Control, where nobody can see it, so every such command was refused
+  before `wisp approvals approve ID` could answer. The request now goes on waiting for `wisp approvals`, `wisp-tui`,
+  or chat's `/approvals`, up to `approval.timeoutSeconds`, and its notification is posted at once (ADR 0046, amended
+  2026-12-29). Decline still refuses at once.
 - `coreai:` models whose templates write tool calls in a format other than `<tool_call>` frames now make them
   (ADR 0088, amended). gpt-oss's harmony format is read: its thinking is thinking, its answer is the reply without
   the channel markers, and its calls are made and stop generation, where it went on to invent the tool's result.

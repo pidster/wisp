@@ -576,8 +576,8 @@ refused `wisp approvals approve|deny`, and those commands run only from a termin
 **The notification waits for the dialog.** When the client's dialog asks too, the notification is posted only
 if the request is still waiting `approval.bannerDelaySeconds` after it was filed (default 10); answered in the
 dialog (or anywhere else) sooner, or withdrawn, it posts nothing, so a dialog the person answers at once raises no
-banner. A client without elicitation, or one whose dialog could not be sent, is told at once, since nothing else
-shows the request. `0` posts at once beside the dialog, as before 0.24.0. The delay is validated: 0 to 3600, and
+banner. A client without elicitation, or one whose dialog could not be sent or was cancelled, is told at once, since
+nothing else shows the request. `0` posts at once beside the dialog, as before 0.24.0. The delay is validated: 0 to 3600, and
 shorter than `approval.timeoutSeconds` when that is not `0`. `approval.pending` records `bannerDelaySeconds` when
 the notification waits, and `approval.settled` records `banner`, `posted` or `skipped`
 ([logging.md](logging.md)). `respond`'s `notifications` lists the banner only when it was posted during the turn.
@@ -591,8 +591,10 @@ scope picked in the form's field "Remember this approval for": "This turn" (the 
 days" (`approval.persistDays`, the configured number), or "Always", which never expires. The text names the
 pattern and where a remembered answer applies, "Remembered as: git push *, in this project, /Users/me/src/wisp":
 the command's git repository, with every subdirectory and worktree, or its directory outside one
-([ADR 0085](decisions/0085-an-approval-lasts-a-time-in-its-project.md)). Decline or Cancel refuses it; no answer within `approval.timeoutSeconds` (default 600; `0`
-waits forever) refuses it.** Persisted scopes never apply to dangerous commands
+([ADR 0085](decisions/0085-an-approval-lasts-a-time-in-its-project.md)). Decline refuses it; no answer within `approval.timeoutSeconds` (default 600; `0`
+waits forever) refuses it. Cancel is not an answer:** a client may cancel a dialog nobody saw, as Claude Code does at
+once over Remote Control, so the request goes on waiting for `wisp approvals`, `wisp-tui`, or chat, and the
+notification is posted at once. With `approval.outOfBand` off nothing else asks, and Cancel refuses it. Persisted scopes never apply to dangerous commands
 ([approval.md](approval.md)). Approvals given here share the process: a "this session" answer covers every
 thread, and "30 days" and "Always" are written to `~/.wisp/approvals.json` exactly as from the CLI.
 With `approval.outOfBand` off and no elicitation, the model's tool call is refused with

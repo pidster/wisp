@@ -10,6 +10,8 @@ import Synchronization
 /// the client's dialog asks too, the notification waits `bannerDelay` first and is not posted at all if the
 /// request is answered (or withdrawn) by then; a client with no dialog, or one whose dialog cannot be sent, is
 /// told at once, since nothing else shows the request (ADR 0046, amended 2026-10-12).
+/// A dialog the client cancels is no answer either: the request goes on waiting for the other faces, and the
+/// person is told at once (ADR 0046, amended 2026-12-29).
 /// The calling agent cannot answer: nothing in the MCP conversation approves. The wait is bounded by
 /// `approval.timeoutSeconds`; silence is a denial, and a cancelled call withdraws the request. Every step is
 /// audited on the asking conversation: `approval.pending`, the `notification`, and `approval.settled`.
@@ -25,7 +27,7 @@ public struct OutOfBandApprover: Approver {
     public enum Leg: Equatable, Sendable {
         /// The person answered, or the wait ran out (`.unanswered`).
         case answered(ApprovalDecision)
-        /// This way could not ask; the other way, if any, goes on.
+        /// This way could not ask, or its dialog was cancelled with nobody choosing; the other way, if any, goes on.
         case failed(String)
     }
 
@@ -270,7 +272,8 @@ public struct OutOfBandApprover: Approver {
     ///   - pending: The filed request.
     ///   - request: The request as the gate made it.
     ///   - ask: The client's dialog, if any.
-    ///   - banner: The notification; posted at once if the dialog cannot be sent, since nothing else then shows it.
+    ///   - banner: The notification; posted at once if the dialog cannot be sent or is cancelled, since nothing
+    ///     else then shows it.
     ///   - audit: The conversation's log.
     /// - Returns: How the race ended.
     private func race(
