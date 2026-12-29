@@ -1381,7 +1381,7 @@ struct Models: AsyncParsableCommand {
                 for line in LlamaCppSwitch.lines(status, notAdded: notAdded) { print(line) }
                 return
             case .off:
-                guard status.mode != LlamaCppServer.off.rawValue else {
+                guard !LlamaCppSwitch.isOff(status, agent: control.state()) else {
                     print("wisp's llama.cpp server is off already")
                     return
                 }
