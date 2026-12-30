@@ -291,4 +291,24 @@ import WispTestSupport
         // An error that is not the service's is shown as it is.
         #expect(Doctor.unanswered(Timeout.Failure.elapsed(.seconds(30))).hasSuffix("no answer within 30.0 seconds"))
     }
+
+    @Test func refusedSettingsAndThreadsKeptForeverAreNamed() throws {
+        let home = Home(
+            root: FileManager.default.temporaryDirectory.appending(path: "wisp-doctor-\(UUID().uuidString)"))
+        try home.ensure()
+        defer { try? FileManager.default.removeItem(at: home.root) }
+        let doctor = Doctor(home: home, probes: .init(systemModel: { nil }, configuredModel: { _, _, _ in nil }))
+        try Data(#"{"facts":{"summaryShare":0.9},"commandMaxTimeoutSeconds":0}"#.utf8).write(to: home.configFile)
+        let settings = doctor.settingsInRange()
+        #expect(!settings.ok && settings.detail.contains("facts.summaryShare 0.9 must be between 0 and 0.5"))
+        #expect(settings.detail.contains("commandMaxTimeoutSeconds 0 must be between 1 and 86400"))
+        try Data(#"{"threads":{"keepDays":0}}"#.utf8).write(to: home.configFile)
+        let forever = try Config.load(from: home.configFile).resolved
+        let saved = ThreadStore.Settings(
+            id: "work", owner: "chat", model: "system", tools: [], instructions: "", think: nil,
+            commandTimeoutSeconds: nil, session: "work-aaaaaaaa", now: Date())
+        try ThreadStore(home: home).save(saved, record: ThreadRecord())
+        let threads = Doctor(home: home, config: forever, probes: doctor.probes).threads()
+        #expect(threads.ok && threads.detail.contains("never swept (threads.keepDays 0)"), "\(threads)")
+    }
 }

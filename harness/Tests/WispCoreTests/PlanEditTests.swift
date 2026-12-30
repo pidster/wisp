@@ -188,6 +188,35 @@ import WispTestSupport
         #expect(queue.take(thread: "work").map(\.edit) == edits)
     }
 
+    /// A change that cannot be filed says why, and one that cannot be read is dropped without losing the others.
+    @Test func theQueueRefusesWhatIsUnsafeAndDropsWhatItCannotRead() throws {
+        let home = Home(
+            root: FileManager.default.temporaryDirectory.appending(path: "wisp-plan-unsafe-\(UUID().uuidString)"))
+        try home.ensure()
+        defer { try? FileManager.default.removeItem(at: home.root) }
+        let queue = PlanQueue(home: home)
+        let edit = PlanEdit.done("t1.1", note: nil)
+        #expect(throws: PlanQueue.Failure.invalidThread("../x")) { try queue.file(edit, thread: "../x") }
+        #expect(PlanQueue.Failure.invalidThread("../x").description == "../x is not a thread's id")
+        let good = try queue.file(edit, thread: "work", now: Self.now)
+        let directory = queue.directory("work")
+        let damaged = directory.appending(path: "0-damaged.json")
+        try Data("{".utf8).write(to: damaged)
+        // Open to others, whoever wrote there could change the plan: nothing is filed, taken, or removed.
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        let problem = try #require(PendingApprovals.problem(with: directory.path))
+        #expect(throws: PlanQueue.Failure.io(problem)) { try queue.file(edit, thread: "work") }
+        #expect(PlanQueue.Failure.io(problem).description == problem)
+        #expect(queue.take(thread: "work").isEmpty && FileManager.default.fileExists(atPath: damaged.path))
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        #expect(queue.take(thread: "work").map(\.id) == [good.id])
+        #expect(!FileManager.default.fileExists(atPath: damaged.path))
+        // A file where the queue's directory belongs.
+        try FileManager.default.removeItem(at: queue.root)
+        try Data().write(to: queue.root)
+        #expect(throws: PlanQueue.Failure.self) { try queue.file(edit, thread: "work") }
+    }
+
     /// What the tests throw on a case they did not expect.
     enum Failure: Error { case unexpected }
 
