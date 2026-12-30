@@ -338,8 +338,8 @@ llama-server -m ~/models/Qwen3-8B-Q4_K_M.gguf -c 32768
 
   ```
   wisp config set llamacpp.serverPath /opt/homebrew/bin/llama-server   # approve the binary
-  wisp models add ~/models/Ternary-Bonsai-2-9B-Q2_0.gguf               # link a model
   wisp config set llamacpp.server wisp                                 # register and start the server
+  wisp models add ~/models/Ternary-Bonsai-2-9B-Q2_0.gguf               # link a model; refused until the line above
   wisp doctor                                                          # is it running, and what is loaded
   wisp --model llamacpp:Ternary-Bonsai-2-9B-Q2_0 "…"
   ```
@@ -662,9 +662,12 @@ binary elsewhere needs the library copied beside it as `mlx.metallib`, which the
 build without the trait reports `not in this build` and passes. To build with it:
 
 ```
-xcodebuild -downloadComponent MetalToolchain     # once, if xcrun -f metal fails; 868 MB installed
+xcodebuild -downloadComponent MetalToolchain     # once for each Xcode version; about 870 MB installed
 swift build --package-path harness -c release --traits MLX
 ```
+
+The toolchain belongs to one Xcode build, so an Xcode update needs its own. `xcodebuild -showComponent MetalToolchain`
+says whether it is installed; `xcrun -f metal` does not, since it finds Xcode's stub either way.
 
 Preparing an asset: a model directory holding `config.json`, the `*.safetensors`, and the tokenizer files
 (`tokenizer.json`, `tokenizer_config.json`). A Hugging Face snapshot works as it is, and the

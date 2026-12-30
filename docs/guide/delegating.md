@@ -106,9 +106,10 @@ When the model inside `respond` wants to run something risky, wisp asks you two 
 wins ([ADR 0046](../decisions/0046-approval-and-notifications-over-mcp.md)):
 
 - **Your client's dialog**, when it supports MCP elicitation (Claude Code does). Accept runs the command with the
-  scope chosen in the form; Decline refuses it.
+  scope chosen in the form; Decline refuses it. A dialog the client cancels is no answer: Claude Code cancels it at
+  once over Remote Control, where nobody can see it, and the request goes on waiting for the other way.
 - **Another of wisp's faces.** The request waits in `~/.wisp/pending`, and if the dialog has not been answered
-  within 10 seconds (`approval.bannerDelaySeconds`) a notification names it: "wisp: approval needed", with the
+  within 10 seconds (`approval.bannerDelaySeconds`), or at once if the client cancelled it, a notification names it: "wisp: approval needed", with the
   command and `wisp approvals approve <id>`. Answer from any terminal, in a running `wisp-tui`, or with
   `/approvals approve <id>` in a plain `wisp chat`.
 

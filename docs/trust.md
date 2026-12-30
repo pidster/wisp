@@ -68,14 +68,15 @@ turn both off, `wisp config set commandPolicy.sandbox.allowOutsideSandbox false`
 running after the command that wanted it has ended: a LaunchAgent, `com.pidster.wisp.llamacpp` (a Login Item of
 `Wisp.app`, however it was installed, or a file in `~/Library/LaunchAgents` for the old Homebrew formula or a build), which launchd starts at login and again
 after a crash or a kill. It runs `llama-server`, a program wisp did not build, **outside wisp's sandbox**, with your privileges:
-only the file you approved with `wisp config set llamacpp.serverPath`, checked by its SHA-256 before every start
+only the file you approved with `wisp config set llamacpp.serverPath`, `wisp models server on`, or **Turn On…** in
+`Wisp.app`, checked by its SHA-256 before every start
 (the libraries it loads from its install are not checked). It listens on `127.0.0.1` only, so no other machine can
 reach it, serves no web UI (`--no-ui`), and every request must carry a key wisp generated (32 random bytes), kept in a file only you can read
 (`~/Library/Application Support/Wisp/llamacpp/api-key`), passed to the server by file and never on its command line,
 and never logged or shown; any process running as you can read that file, as it can read the rest of your files.
 It serves only the GGUF files you added. It is off by default; turning it on or off, changing what it runs with, and
 approving the binary are yours: the default policy refuses them to the model and chat's `/config` sends you to a
-terminal. `wisp config set llamacpp.server off` unregisters it, which stops it; so does turning Wisp off in Login
+terminal. `wisp models server off`, or `wisp config set llamacpp.server off`, unregisters it, which stops it; so does turning Wisp off in Login
 Items.
 
 **Commands you type yourself.** In `wisp chat` and `wisp-tui`, a line that starts with `!` (`! git status`)
@@ -135,7 +136,7 @@ read-only commands the rules know, such as `ls` or `git status`, is `safe` witho
 `chat`, in `wisp-tui`'s dialog, and never in plain `wisp "…"`, which refuses instead unless you pass
 `--yes`. Under `wisp mcp` you are asked through your MCP client's dialog when it has one and by a
 notification, which waits `approval.bannerDelaySeconds` (10 by default) for the dialog and is not posted if you
-answer there first; a client with no dialog gets the notification at once. Answer with `wisp approvals approve
+answer there first; a client with no dialog, or one that cancels it, gets the notification at once. Answer with `wisp approvals approve
 <id>` or `deny <id>` in a terminal, in a running `wisp-tui`, or with `/approvals approve <id>` or `deny <id>` in a
 plain `wisp chat` at a terminal, and the first answer wins.
 

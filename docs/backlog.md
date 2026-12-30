@@ -252,6 +252,12 @@ own work.
   router), or `wisp`, wisp's own `llama-server` router over the GGUF files `wisp models add` links, from a binary
   approved by its digest (`llamacpp.serverPath`), on `127.0.0.1` with a key, kept by a LaunchAgent, with its memory
   settings. Open: the libraries `llama-server` loads, which the digest does not cover.
+- Done 2026-11-28, for 0.36.0: `Wisp.app`'s window to install, update, and manage models
+  ([ADR 0091](decisions/0091-wisp-app-window.md)), with a terminal command for everything it does (2026-12-01), and a
+  registry that keeps a model listed while its runtime is stopped ([ADR 0092](decisions/0092-a-model-registry.md)).
+- Done 2026-11-30, for 0.36.0: GGUF models found in the Hugging Face cache, LM Studio's folder, and Ollama's, and
+  wisp's llama.cpp server turned on in one step
+  ([ADR 0093](decisions/0093-find-gguf-models-and-start-the-server-from-the-app.md)).
 - A GGUF added to wisp's llama.cpp server by download, through the models flow that already asks before pulling,
   then served as a model `wisp models add` linked; the command and where the file is kept are to be decided.
   ADR 0082 decision 2 names it; 0.33.0 built only adding by path. Moved to the backlog by the operator on
@@ -348,6 +354,8 @@ the live test runs.
 - **Approval banners when the client's dialog works.** Done 2026-10-12 for 0.24.0: the banner is posted only once
   the client's dialog has gone unanswered for `approval.bannerDelaySeconds` (default 10), and not at all when it is
   answered sooner ([ADR 0046](decisions/0046-approval-and-notifications-over-mcp.md), amendment of 2026-10-12).
+  Done 2026-12-29 for 0.36.0: a dialog the client cancels leaves the request waiting, with its banner at once
+  (amendment of 2026-12-29), tried over Remote Control on 2026-12-30.
 - **Waiting MCP requests in plain chat.** Done 2026-10-12 for 0.24.0: plain `wisp chat` notes commands, facts,
   and questions waiting in `wisp mcp` servers before its prompt, and answers them with `/approvals
   approve|deny`, `/facts keep|drop`, and `/questions answer|decline` when its input is a terminal

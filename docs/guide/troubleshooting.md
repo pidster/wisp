@@ -75,7 +75,8 @@ scripts/check mcp-build
 The build is also stale after code changes until it is rerun. Use `scripts/check mcp-build`, not a bare
 `swift build -c release`, which rewrites the lockfile (below).
 
-**An approval dialog seems stuck.** The request also waits in `~/.wisp/pending`, so answer it from a terminal; the
+**An approval dialog seems stuck, or never appears.** Over Remote Control, Claude Code cancels the dialog before
+anyone sees it, and the call goes on waiting for your answer. The request also waits in `~/.wisp/pending`, so answer it from a terminal; the
 notification named its id:
 
 ```bash

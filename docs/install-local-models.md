@@ -89,19 +89,22 @@ llama-server -m ~/models/Qwen3-8B-Q4_K_M.gguf -c 32768    # llama.cpp: named lla
 wisp models enable llamacpp:Qwen3-8B-Q4_K_M               # checks whether it calls tools
 ```
 
-With wisp's own server, approve the `llama-server` it runs, add your models, and turn it on:
+With wisp's own server, turn it on, which approves the `llama-server` it runs, then add your models:
 
 ```bash
 brew install llama.cpp
-wisp config set llamacpp.serverPath /opt/homebrew/bin/llama-server   # approved by its digest; again after brew upgrade
-wisp models add ~/models/Qwen3-8B-Q4_K_M.gguf                        # linked, not copied: llamacpp:Qwen3-8B-Q4_K_M
-wisp config set llamacpp.server wisp                                 # registers the LaunchAgent and starts it
-wisp doctor                                                          # the binary, the agent, the server, each model
+wisp models server on                            # shows Homebrew's llama-server and its digest, asks, and starts it
+wisp models add --list                           # GGUF models already on this Mac, with the command that adds each
+wisp models add ~/models/Qwen3-8B-Q4_K_M.gguf    # linked, not copied: llamacpp:Qwen3-8B-Q4_K_M
+wisp doctor                                      # the binary, the agent, the server, each model
 ```
+
+`Wisp.app`'s Models tab does the same with **Turn On…** and **Found on This Mac**. After `brew upgrade llama.cpp`,
+approve the new file with `wisp config set llamacpp.serverPath /opt/homebrew/bin/llama-server`.
 
 It starts at login and again after a crash or a kill, loads a model on the first request, and lets an idle one sleep; its memory
 settings (`llamacpp.serverContextLength`, 65,536 tokens by default, and the rest) are in `wisp config list`.
-`wisp config set llamacpp.server off` stops it. The details are in [backends.md](backends.md), "llama.cpp".
+`wisp models server off` stops it. The details are in [backends.md](backends.md), "llama.cpp".
 
 For LM Studio, download a model in the app and start its server from the Developer tab (or `lms server start`).
 The model is then `lmstudio:<key>`, such as `lmstudio:qwen/qwen3-8b`.

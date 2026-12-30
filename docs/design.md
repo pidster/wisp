@@ -124,7 +124,11 @@ The `llama-server` it would run is `LlamaCppServerBinary`: `wisp config set llam
 `change`, which reads the file once for its Mach-O magic and SHA-256 and writes the approval to `Home.support`'s
 `llamacpp/server.json` before `config.json`; `check` compares the setting with the record, the path's real file, and
 its digest, returning the resolved file to run (so a link re-pointed after the check is not followed), and `verify`
-records a refusal as `llamacpp.server.refused`. `Session.begin` adds `Home.support` to the paths commands may not
+records a refusal as `llamacpp.server.refused`. `LlamaCppSwitch` turns the server on and off in one step for
+`Wisp.app`'s Models tab and `wisp models server`: it picks the binary to approve (named, approved already, or
+Homebrew's) and makes both edits, the agent following. `GGUFDiscovery` finds, by reading only, the GGUF models in the
+Hugging Face cache, LM Studio's folder, and Ollama's, for **Found on This Mac** and `wisp models add --list`
+([ADR 0093](decisions/0093-find-gguf-models-and-start-the-server-from-the-app.md)). `Session.begin` adds `Home.support` to the paths commands may not
 write when it lies outside the home.
 
 wisp's own server is `LlamaCppRouter` and its LaunchAgent `LlamaCppAgent`. `wisp llamacpp serve`, the hidden
@@ -167,7 +171,9 @@ The models the operator turned off (`models.disabled`) are a session's `Disabled
 `WispThread.openAgent` a disabled model however it was named, before anything resolves. `ModelListing` judges every
 candidate (each backend's installed models, the disabled ones, and the unlinked) into `Entry`s carrying every known
 fact, and `ModelTable` lays them out for each face: the terminal, fitted by `TerminalTable.fitting`; chat's
-`TextTable`; tab-separated fields; `--json`; and the `ChatChoice` with toggles that `wisp-tui`'s picker draws.
+`TextTable`; tab-separated fields; `--json`; and the `ChatChoice` with toggles that `wisp-tui`'s picker draws. The search and order
+of `wisp models list WORDS --sort` and of `Wisp.app`'s Models table are one pair of functions
+(`ModelListing.matches` and `Order`).
 
 `ModelRegistry` ([ADR 0092](decisions/0092-a-model-registry.md)) keeps apart what wisp knows from what is available
 and what is enabled. Its `Store`, `~/.wisp/models.json` under an advisory `flock`, is a cache of what listings saw: given
@@ -478,13 +484,14 @@ per leading `!`, and `App::marked` writes the line with its marks, `! !x` for co
 command, directory, thread, and server process by a SHA-256), posts a notification through the MCP host's
 routes (when the client's dialog asks too, a `DelayedNotice` posts it only once the request has waited
 `approval.bannerDelaySeconds`, and not at all if it settles first; at once when there is no dialog, or the
-dialog could not be sent; ADR 0046, amended 2026-10-12), and races two legs: a 200 ms poll of the channel for an answer file, and, when the client has it,
+dialog could not be sent or the client cancelled it; ADR 0046, amended 2026-10-12 and 2026-12-29), and races two legs: a 200 ms poll of the channel for an answer file, and, when the client has it,
 the elicitation dialog. The first answer settles the race; the other leg is cancelled without being
 awaited (a dialog in flight ignores cancellation, as `Timeout` records), the request file removed or the
 dialog withdrawn with `notifications/cancelled`, whose JSON-RPC id the server's `CompatibilityTransport`
 learned from the dialog's `_meta` key (`ElicitationTracker`). A dialog whose own wait lapses is withdrawn the
 same way; one withdrawn before its request went out is remembered, and the transport cancels it straight after
-sending it; the tracker forgets a dialog's key when its wait ends, so it holds only those in flight. A leg that fails leaves the other asking;
+sending it; the tracker forgets a dialog's key when its wait ends, so it holds only those in flight. A leg that fails leaves the other asking,
+and a dialog the client cancels is a leg that failed, not a refusal;
 cancelling the call settles the race as abandoned. Answers come from other processes:
 `wisp approvals approve|deny` writes the answer file, and `wisp chat --json`'s `PendingRelay` shows a
 front end that declared `approve-mcp` each waiting request and writes its answer. The plain chat's
