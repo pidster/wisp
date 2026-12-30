@@ -606,13 +606,24 @@ completions_write() {
     echo "rebuild to embed them (swift build), and commit them"
 }
 
+# metal_toolchain: whether the Metal toolchain is there, by compiling a one-line kernel, as scripts/release does:
+# `xcrun -f metal` finds Xcode's stub even when the toolchain, a separate download an Xcode update can drop, is missing.
+metal_toolchain() {
+    probe="$(mktemp -d)"
+    printf '%s\n' 'kernel void probe(device float *a [[buffer(0)]]) { a[0] = 1; }' >"$probe/probe.metal"
+    found=0
+    xcrun metal -c "$probe/probe.metal" -o "$probe/probe.air" >/dev/null 2>&1 || found=1
+    rm -rf "$probe"
+    return $found
+}
+
 # mcp-build: the release build that .mcp.json runs as the `wisp` MCP server (scripts/wisp-mcp, at
 # harness/.build/release/wisp). With the Metal toolchain it is built with the MLX trait, as Homebrew's is, which
 # resolves with the lockfile's MLX pins; without it, a plain release build, whose stripped lockfile on_exit puts back.
 # Either way the working tree is left clean: a bare `swift build -c release`, once the advice, dropped the pins and
 # the gate then refused the commit.
 mcp_build() {
-    if xcrun -f metal >/dev/null 2>&1; then
+    if metal_toolchain; then
         echo "==> release build for the MCP server, with the MLX trait (as Homebrew ships it)"
         # shellcheck disable=SC2086 # $SWIFT_SANDBOX is empty or one word on purpose
         swift build --package-path harness $SWIFT_SANDBOX -c release --traits MLX
