@@ -892,11 +892,17 @@ docs_site() {
     # which names its assets from /docs/, so it serves for a missing page anywhere on the site.
     cp site/home/* site/palette.css site/mark.png book/
     cp book/docs/404.html book/404.html
-    # The homepage's latest release: the newest version section in CHANGELOG.md, and the day of the commit that added
-    # it (the version bump; the docs workflow fetches the history for this). Without the history the date is left out.
-    release="$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' CHANGELOG.md | head -1)"
+    # The homepage's latest release: the newest version in CHANGELOG.md with a tag, which a release makes as it
+    # publishes, and the tag's day (the docs workflow fetches the tags for this). A version bumped but not yet released
+    # is passed over: its download does not exist. Without any tag, the newest version is named and the date left out.
+    versions="$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' CHANGELOG.md)"
+    release="$(echo "$versions" | head -1)"
     [ -n "$release" ] || { echo "docs-site: CHANGELOG.md has no release section for the homepage" >&2; exit 1; }
-    released="$(git log -1 --format=%cd --date=format:'%-d %B %Y' -S"## $release" -- CHANGELOG.md 2>/dev/null || true)"
+    released=""
+    for version in $versions; do
+        released="$(git for-each-ref --format='%(creatordate:format:%-d %B %Y)' "refs/tags/v$version" 2>/dev/null || true)"
+        if [ -n "$released" ]; then release="$version"; break; fi
+    done
     if [ -n "$released" ]; then
         sed -i.orig -e "s/{{version}}/$release/g" -e "s/{{date}}/$released/" book/index.html
     else

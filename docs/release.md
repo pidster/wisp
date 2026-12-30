@@ -129,11 +129,12 @@ every local step and prints the remote ones instead of executing them.
    the Developer ID for a signed release, and `signed ad hoc` for an unsigned one.
 7. Docs site: check that the site at https://wisp.pidster.com carries the release. The `Docs` workflow
    (`.github/workflows/docs.yml`, [ADR 0065](decisions/0065-documentation-site.md)) deploys it on every push to `main`
-   that touches `docs/`, `site/`, `book.toml`, or `CHANGELOG.md`, so the version bump's push, which renames the
-   changelog's section, starts it. `gh run list --workflow docs.yml --limit 3` shows that run; wait for it to succeed,
-   then open https://wisp.pidster.com/docs/changelog.html and see the `## X.Y.Z` section, and the homepage's "Latest
-   release" line, which the build fills from that section and the bump commit's date. If no run started, or it
-   failed, start one with `gh workflow run docs.yml` and check again. The script does not do this step.
+   that touches `docs/`, `site/`, `book.toml`, or `CHANGELOG.md`, and the script starts it once more after publishing,
+   because the homepage's download link and "Latest release" line name the newest version in `CHANGELOG.md` that has a
+   tag, with the tag's day; until then they stay at the release before. `gh run list --workflow docs.yml --limit 3` shows
+   that run; wait for it to succeed, then open https://wisp.pidster.com/docs/changelog.html and see the `## X.Y.Z`
+   section, and the homepage's "Latest release" line. If no run started, or it failed, start one with
+   `gh workflow run docs.yml` and check again. The script starts the run but does not check it.
 
 Until a macOS 27 CI runner exists this runs on a developer's Mac with Xcode 27.
 

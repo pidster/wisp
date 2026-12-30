@@ -459,5 +459,11 @@ if [ -n "$TAP_PUBLISH" ]; then
 fi
 STEP=""
 
+# The homepage names the newest tagged version (scripts/check docs-site), and pushing a tag starts no deployment. The
+# release is out by now, so a failure here is only reported.
+echo "==> docs site"
+remote gh workflow run docs.yml --ref main \
+    || echo "could not start the docs site's deployment; start it with: gh workflow run docs.yml" >&2
+
 echo "==> done"
 echo "verify: brew update && brew install --cask pidster/tap/wisp && wisp doctor (its signature line names the signer)"
