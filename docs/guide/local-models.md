@@ -37,7 +37,7 @@ From the local-model comparison of 2026-10-04 on this project's Mac, `granite4.1
 | --- | --- | --- | --- |
 | Most things: single commands, short lookups, git | `granite4.2:8b`, thinking off | 5.35 GB | Not thinking, as fast as `granite4.1:8b` on the tools (a median of 3.2 s a request), and every draft right |
 | Multi-step tasks, reasoning over several files | `gemma4:12b` | 8.0 GB | Perfect on tools (30/30, 16/16) at 12 to 18 s a request; it thinks before it answers |
-| Large diffs and long drafts | `qwen3.8:27b` | 17.7 GB | As accurate, and the only one with both large-diff drafts right, but much slower |
+| Large diffs and long drafts | `qwen3.8:27b` | 17.7 GB | As accurate, and the only one in the 2026-10-04 comparison with both large-diff drafts right, but much slower |
 | Fast tool work, diff summaries, triage, on llama.cpp | `Ternary-Bonsai-2-9B-Q2_0`, think `low` | 2.6 GB | Level with `granite4.2:8b` on the tools, the better and twice as fast classifier, and 6/6 on the context scenario in a quarter of the time; behind on small drafts (8/12 to 11/12), so not for commit messages |
 
 Not for tool work: `llama3.2:3b`, which writes tool calls as text and misses edits, and `ministral-3:14b`, which
