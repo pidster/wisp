@@ -30,19 +30,21 @@ against a fake server
    brew services start ollama      # or: ollama serve, in a terminal of its own
    ```
 
-2. Fetch a model. `granite4.1:8b` is the one to start with (see [Which model](#which-model)):
+2. Fetch a model. `granite4.2:8b` is the one to start with, with its thinking turned off, which makes it several times
+   faster (see [Which model](#which-model)):
 
    ```bash
-   ollama pull granite4.1:8b
+   ollama pull granite4.2:8b                                 # 5.35 GB
+   wisp config set ollama.models.granite4.2:8b.think false
    ```
 
 3. Check that wisp sees it, then use it once, or make it the default:
 
    ```bash
-   wisp models                                    # the model is listed as ollama:granite4.1:8b
-   wisp --model ollama:granite4.1:8b "What is listening on port 8080?"
-   wisp config set model ollama:granite4.1:8b     # every wisp from now on; /model switches in chat
-   wisp doctor                                    # "configured model: ollama:granite4.1:8b available"
+   wisp models                                    # the model is listed as ollama:granite4.2:8b, thinking (false)
+   wisp --model ollama:granite4.2:8b "What is listening on port 8080?"
+   wisp config set model ollama:granite4.2:8b     # every wisp from now on; /model switches in chat
+   wisp doctor                                    # "configured model: ollama:granite4.2:8b available"
    ```
 
 wisp looks for Ollama at `http://127.0.0.1:11434`, Ollama's default. If it runs somewhere else, set
@@ -122,30 +124,24 @@ export did when tried, are in [backends.md](backends.md), "Core AI".
 
 ## Which model
 
-These are the Ollama models measured on this project's Mac, from the comparison of 2026-10-04 ([measurements.md](measurements.md),
-"The local-model comparison"):
+These are the Ollama models measured on this project's Mac, from the comparison of 2026-10-04 and, for
+`granite4.2:8b`, the one of 2026-10-10 ([measurements.md](measurements.md), "The local-model comparison" and
+"granite4.1 against granite4.2, with and without thinking"):
 
 | Work | Model | Size | Why |
 | --- | --- | --- | --- |
-| Most things: single commands, short lookups, git | `granite4.1:8b` | 5.4 GB | About 2 s a request, and close to the most accurate (`edit_file` 28/30, `system_info` 14/16) |
+| Most things: single commands, short lookups, git | `granite4.2:8b`, thinking off | 5.35 GB | A median of 3.2 s a request, accurate on the tools (`edit_file` 42/42, `system_info` 14/16), and every draft right |
 | Multi-step tasks, reasoning over several files | `gemma4:12b` | 8.0 GB | Perfect on tools (30/30, 16/16) at 12 to 18 s a request; it thinks before it answers |
-| Large diffs and long drafts | `qwen3.8:27b` | 17.7 GB | As accurate, and the only one with both large-diff drafts right, but much slower |
+| Large diffs and long drafts | `qwen3.8:27b` | 17.7 GB | As accurate, and the only one in the 2026-10-04 comparison with both large-diff drafts right, but much slower |
 
 Avoid these for tool work:
 - `llama3.2:3b` writes tool calls as text and misses edits.
 - `ministral-3:14b` made no calls in that comparison. It writes calls in Mistral's own format, which wisp has read
   since 2026-10-06, but it has not been measured since.
 
-**A thinking model can be told not to think.** That is often much faster. On 2026-10-10, `granite4.2:8b` without
-thinking ran at `granite4.1:8b`'s speed, where thinking made it 4 to 15 times slower. It still got every draft
-right, though it dropped two `system_info` cases (14/16). To install it, turn its thinking off, and use it:
-
-```bash
-ollama pull granite4.2:8b                                 # 5.35 GB
-wisp config set ollama.models.granite4.2:8b.think false
-wisp models                                               # ollama:granite4.2:8b … thinking (false)
-wisp --model ollama:granite4.2:8b "What is today's date?"
-```
+**A thinking model can be told not to think.** That is often much faster: on 2026-10-10, thinking made
+`granite4.2:8b` 4 to 15 times slower and bought nothing on these tasks but two more `system_info` cases (16/16 against
+14/16). That is why the steps above turn it off, with `wisp config set ollama.models.<name>.think false`.
 
 The setting holds for this one model wherever it is used. An MCP thread can choose for itself instead, with
 `"think": false` or `true` on the `respond` call that starts it ([mcp.md](mcp.md)).
