@@ -473,6 +473,22 @@ final class AppliedAnswers: Sendable {
         try channel.answer(dropped.id, decision: "drop", via: "tui")
         #expect(FactKeeper.settleUnwatched(dropped, channel: channel, store: store, audit: nil) == .dropped)
         #expect(!channel.isFiled(dropped) && store.current.count == 1)
+        // A keep the store cannot take is audited as failed, with why.
+        let orphan = PendingApprovals.request(
+            keeping: proposedFact("c5"), thread: "git", client: nil, pid: 999_999, timeout: nil)
+        try channel.file(orphan)
+        try channel.answer(orphan.id, decision: "keep", via: "cli")
+        let unwritable = SharedFacts(scope: .permanent, url: URL(fileURLWithPath: "/dev/null/facts.json"))
+        let failing = MemoryAuditSink()
+        guard
+            case .failed(let why)? = FactKeeper.settleUnwatched(
+                orphan, channel: channel, store: unwritable, audit: AuditLog(session: "facts", sink: failing))
+        else {
+            Issue.record("kept in a store that cannot be written")
+            return
+        }
+        #expect(failing.events.last?.details["outcome"] == "failed")
+        #expect(failing.events.last?.details["reason"] == .string(why))
         let command = PendingApprovals.request(for: approvalRequest(), client: nil, pid: 999_999, timeout: nil)
         #expect(FactKeeper.settleUnwatched(command, channel: channel, store: store, audit: nil) == nil)
     }
